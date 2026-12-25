@@ -31,65 +31,58 @@ VIDEO_PLATFORM_MAP = [
     # source_keywords: AppUserModelId 中包含的关键词（小写）
     # process_keywords: 窗口/进程名中包含的关键词（小写，备用）
     ([
-        "bilibili", "哔哩哔哩", "bili"
+        "bilibili", "哔哩哔哩", "bili", "b23.tv", "bilibili.com"
     ], ["bilibili", "哔哩哔哩"], "哔哩哔哩"),
     ([
-        "youtube"
+        "youtube", "youtu.be", "youtube.com"
     ], ["youtube"], "YouTube"),
     ([
-        "douyin", "抖音"
+        "douyin", "抖音", "aweme", "douyin.com"
     ], ["douyin", "抖音"], "抖音"),
     ([
-        "tencent.qqlive", "qqlive", "腾讯视频"
+        "tencent.qqlive", "qqlive", "腾讯视频", "v.qq.com", "vqq.com",
+        "tencentvideo"
     ], ["qqlive", "腾讯视频"], "腾讯视频"),
     ([
-        "iqiyi", "爱奇艺"
+        "iqiyi", "爱奇艺", "qiyi", "iqiyi.com", "qyclient"
     ], ["iqiyi", "爱奇艺"], "爱奇艺"),
     ([
-        "youku", "优酷"
+        "youku", "优酷", "youku.com"
     ], ["youku", "优酷"], "优酷"),
     ([
-        "sogou", "搜狐视频"
-    ], ["sogou", "搜狐视频"], "搜狐视频"),
+        "sohu", "搜狐视频", "tv.sohu", "sohu.com", "sohuvideo"
+    ], ["sohu", "搜狐视频"], "搜狐视频"),
     ([
         "pptv", "聚力"
     ], ["pptv"], "PP视频"),
     ([
-        "mgtv", "芒果tv", "芒果"
+        "mgtv", "芒果tv", "芒果", "mgtv.com"
     ], ["mgtv", "芒果"], "芒果TV"),
     ([
-        "v.qq.com", "vqq"
-    ], ["qqvideo", "qq视频"], "腾讯视频"),
-    ([
-        "netflix"
+        "netflix", "netflix.com"
     ], ["netflix"], "Netflix"),
     ([
-        "disney"
+        "disney", "disneyplus", "disneyplus.com"
     ], ["disney"], "Disney+"),
     ([
-        "hbo"
-    ], ["hbo", "max"], "HBO"),
+        "hbo", "hbomax"
+    ], ["hbo"], "HBO"),
     ([
-        "primevideo", "amazon.prime"
+        "primevideo", "amazon.prime", "primevideo.com", "amazonprime"
     ], ["prime", "amazon"], "Prime Video"),
     ([
-        "xigua", "西瓜视频"
+        "xigua", "西瓜视频", "ixigua", "ixigua.com", "xigua.com"
     ], ["xigua", "西瓜"], "西瓜视频"),
     ([
-        "kuaishou", "快手"
+        "kuaishou", "快手", "kuaishou.com"
     ], ["kuaishou", "快手"], "快手"),
     ([
-        "xiaohongshu", "xhs", "rednote", "小红书"
+        "xiaohongshu", "xhs", "rednote", "小红书", "xiaohongshu.com",
+        "xhslink"
     ], ["xiaohongshu", "小红书"], "小红书"),
-    ([
-        "ixigua"
-    ], ["ixigua"], "西瓜视频"),
     ([
         "funtv", "风行"
     ], ["funtv", "风行"], "风行视频"),
-    ([
-        "sohu"
-    ], ["sohu"], "搜狐"),
     ([
         "le.com", "letv", "乐视"
     ], ["letv", "乐视"], "乐视视频"),
@@ -97,8 +90,20 @@ VIDEO_PLATFORM_MAP = [
         "m1905", "1905"
     ], ["1905", "电影网"], "1905电影网"),
     ([
-        "acfun", "ac"
+        "migu", "咪咕视频", "咪咕"
+    ], ["migu", "咪咕"], "咪咕视频"),
+    ([
+        "yangshipin", "央视频"
+    ], ["yangshipin", "央视频"], "央视频"),
+    ([
+        "acfun", "acfun.cn"
     ], ["acfun"], "AcFun"),
+    ([
+        "twitch", "twitch.tv"
+    ], ["twitch"], "Twitch"),
+    ([
+        "vimeo", "vimeo.com"
+    ], ["vimeo"], "Vimeo"),
 ]
 
 
@@ -112,6 +117,77 @@ def _usable_platform_key(key):
     if key == "ac":
         return False
     return not (key.isascii() and len(key) < 3)
+
+
+# --- 桌面视频客户端进程名 → 平台名（SMTC 会话缺失时的音频兜底） ---
+# 抖音等 Electron 客户端经常不注册 SMTC，或播放中整个会话消失，
+# 此时靠系统音频会话（有进程正在出声）判断它确实在播放，合成视频信息。
+VIDEO_AUDIO_PROCESS_MAP = {
+    "douyin": "抖音",
+    "aweme": "抖音",
+    "bilibili": "哔哩哔哩",
+    "bilibili_lite": "哔哩哔哩",
+    "qqlive": "腾讯视频",
+    "qqliveapp": "腾讯视频",
+    "tencentvideo": "腾讯视频",
+    "iqiyi": "爱奇艺",
+    "qyclient": "爱奇艺",
+    "youku": "优酷",
+    "mgtv": "芒果TV",
+    "acfun": "AcFun",
+    "migu": "咪咕视频",
+    "xigua": "西瓜视频",
+    "kuaishou": "快手",
+    "xiaohongshu": "小红书",
+    "rednote": "小红书",
+    "funtv": "风行视频",
+    "pptv": "PP视频",
+    "sohu": "搜狐视频",
+    "sohuvideo": "搜狐视频",
+    "letv": "乐视视频",
+    "m1905": "1905电影网",
+    "yangshipin": "央视频",
+}
+
+_audio_proc_cache = {"at": 0.0, "app": ""}
+
+
+def _active_video_app_from_audio():
+    """系统音频会话里正在出声的已知视频客户端进程名（1.5 秒缓存）。
+
+    只认白名单里的视频客户端：浏览器/音乐播放器不在此列，避免误判。
+    """
+    global _audio_proc_cache
+    if sys.platform != "win32":
+        return ""
+    now = time.time()
+    if now - _audio_proc_cache["at"] < 1.5:
+        return _audio_proc_cache["app"]
+
+    app = ""
+    try:
+        from pycaw.utils import AudioUtilities
+
+        for session in AudioUtilities.GetAllSessions():
+            try:
+                if int(session.State) != 1:   # 1 = Active（正在出声）
+                    continue
+                proc = session.Process
+                if proc is None:
+                    continue
+                name = (proc.name() or "").lower()
+                if name.endswith(".exe"):
+                    name = name[:-4]
+                if name in VIDEO_AUDIO_PROCESS_MAP:
+                    app = name
+                    break
+            except Exception:
+                continue
+    except Exception:
+        app = ""
+
+    _audio_proc_cache = {"at": now, "app": app}
+    return app
 
 
 # Web 浏览器里播放视频时，source 会是 Chrome/Edge 等浏览器，
@@ -173,6 +249,14 @@ _TITLE_PLATFORM_SUFFIX = [
     re.compile(r"[_\-\s|]*哔哩哔哩[_\-\s|]*bilibili\s*$", re.IGNORECASE),
     re.compile(r"[_\-\s|]*bilibili\s*$", re.IGNORECASE),
     re.compile(r"[_\-\s|]*小红书\s*$"),
+    # 部分站点把 document.title 直接作为媒体标题，会带上站点名
+    re.compile(r"[_\-\s|]*youtube\s*$", re.IGNORECASE),
+    re.compile(r"[_\-\s|]*(爱奇艺|iqiyi)\s*$", re.IGNORECASE),
+    re.compile(r"[_\-\s|]*(优酷视频|优酷|youku)\s*$", re.IGNORECASE),
+    re.compile(r"[_\-\s|]*(腾讯视频|芒果tv)\s*$", re.IGNORECASE),
+    # 浏览器窗口标题后缀
+    re.compile(r"[_\-\s|]*(google\s+chrome|microsoft\s+edge|mozilla\s+firefox)\s*$",
+               re.IGNORECASE),
 ]
 
 # --- 客户端窗口标题（只是 App 口号，不含具体视频名，需要兜底） ---
@@ -207,9 +291,15 @@ VIDEO_PLAYER_SOURCES = [
 ]
 
 # --- 浏览器 source 关键词（用于识别"当前是在浏览器里播放"） ---
+# 注意：Edge 的 AUMID 是 Microsoft.MicrosoftEdge_8wekyb3d8bbwe!MicrosoftEdge，
+# 其中并不包含 "msedge"，只写 msedge 会导致 Edge 里的视频完全拿不到浏览器加成，
+# YouTube 等元数据不带站名的站点会被误判成音乐。这里同时覆盖 AUMID 与进程名。
 BROWSER_SOURCE_KEYWORDS = [
-    "chrome", "msedge", "firefox", "brave", "opera", "vivaldi",
-    "arc", "safari", "browser", "chromium",
+    "chrome", "msedge", "microsoftedge", "edge", "firefox", "brave",
+    "opera", "vivaldi", "arc", "safari", "browser", "chromium",
+    # 国产套壳浏览器
+    "360se", "360chrome", "qqbrowser", "sogouexplorer", "2345explorer",
+    "liebao", "maxthon", "thorium",
 ]
 
 # --- C# SMTC 查询程序源码（增强版：包含 position/duration） ---
@@ -447,6 +537,159 @@ def _process_alive_for_source(source):
     return False
 
 
+# --- 浏览器窗口标题 ---
+# 网页版视频的 SMTC 元数据只上报"视频标题 + 作者"（B站/YouTube 都是这样），
+# 不含站点名，导致平台识别为空。浏览器标签标题形如
+# "视频标题_哔哩哔哩_bilibili - Google Chrome" / "视频标题 - YouTube"，
+# 只要能确认标题就是当前播放内容（且来自浏览器窗口），就能补出平台名。
+_fg_title_cache = {"at": 0.0, "title": ""}
+_browser_titles_cache = {"at": 0.0, "titles": []}
+
+
+def _normalize_text(s):
+    """归一化用于标题包含匹配：去空白/零宽字符/常见分隔符 + 小写"""
+    return re.sub(r"[\s\u200b-\u200d\ufeff\-_|·:：,，.。]+", "", (s or "").lower())
+
+
+def _window_process_name(hwnd):
+    """顶层窗口所属进程名（小写、不带 .exe）；取不到返回空串"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+
+        pid = wintypes.DWORD(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        # PROCESS_QUERY_LIMITED_INFORMATION
+        hproc = kernel32.OpenProcess(0x1000, False, pid.value)
+        if not hproc:
+            return ""
+        try:
+            path_buf = ctypes.create_unicode_buffer(1024)
+            size = wintypes.DWORD(1024)
+            if kernel32.QueryFullProcessImageNameW(hproc, 0, path_buf, ctypes.byref(size)):
+                exe = path_buf.value.rsplit("\\", 1)[-1].lower()
+                if exe.endswith(".exe"):
+                    exe = exe[:-4]
+                return exe
+        finally:
+            kernel32.CloseHandle(hproc)
+    except Exception:
+        pass
+    return ""
+
+
+def _foreground_browser_title():
+    """当前前台窗口若属于浏览器，返回其标题；否则返回空串（1 秒缓存）"""
+    global _fg_title_cache
+    if sys.platform != "win32":
+        return ""
+    now = time.time()
+    if now - _fg_title_cache["at"] < 1.0:
+        return _fg_title_cache["title"]
+
+    title = ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowTextW.restype = ctypes.c_int
+
+        hwnd = user32.GetForegroundWindow()
+        if hwnd:
+            buf = ctypes.create_unicode_buffer(512)
+            if user32.GetWindowTextW(hwnd, buf, 512) > 0:
+                candidate = buf.value.strip()
+                if candidate and any(
+                        kw in _window_process_name(hwnd)
+                        for kw in BROWSER_SOURCE_KEYWORDS):
+                    title = candidate
+    except Exception:
+        title = ""
+
+    _fg_title_cache = {"at": now, "title": title}
+    return title
+
+
+def _visible_browser_window_titles():
+    """所有可见浏览器窗口的标题列表（2 秒缓存）。
+
+    用于浏览器不在前台、但窗口仍可见（或分屏）时补平台名。
+    """
+    global _browser_titles_cache
+    if sys.platform != "win32":
+        return []
+    now = time.time()
+    if now - _browser_titles_cache["at"] < 2.0:
+        return _browser_titles_cache["titles"]
+
+    titles = []
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.GetWindowTextLengthW.restype = ctypes.c_int
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        WNDENUMPROC = ctypes.WINFUNCTYPE(
+            wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def _collect(hwnd, _lparam):
+            try:
+                if not user32.IsWindowVisible(hwnd):
+                    return True
+                length = user32.GetWindowTextLengthW(hwnd)
+                if length <= 0:
+                    return True
+                buf = ctypes.create_unicode_buffer(length + 1)
+                if user32.GetWindowTextW(hwnd, buf, length + 1) <= 0:
+                    return True
+                text = buf.value.strip()
+                if text and any(kw in _window_process_name(hwnd)
+                                for kw in BROWSER_SOURCE_KEYWORDS):
+                    titles.append(text)
+            except Exception:
+                pass
+            return True
+
+        user32.EnumWindows(WNDENUMPROC(_collect), 0)
+    except Exception:
+        titles = []
+
+    _browser_titles_cache = {"at": now, "titles": titles}
+    return titles
+
+
+def _browser_page_title(media_title):
+    """找到与当前播放内容匹配的浏览器窗口标题。
+
+    优先用前台窗口；否则在其它可见浏览器窗口里找。匹配方式为
+    "媒体标题归一化后包含于窗口标题"，避免把用户正在看的其它标签页
+    误当成当前播放内容（那样会挂错平台名）。
+    """
+    media_key = _normalize_text(media_title)
+    if len(media_key) < 4:
+        return ""
+
+    candidates = []
+    fg = _foreground_browser_title()
+    if fg:
+        candidates.append(fg)
+    candidates.extend(_visible_browser_window_titles())
+
+    for window_title in candidates:
+        if media_key in _normalize_text(window_title):
+            return window_title
+    return ""
+
+
 class SMTCMonitorBackend(QObject):
     """Windows SMTC 音乐监控后端（C#/WinRT 桥接）"""
 
@@ -455,12 +698,12 @@ class SMTCMonitorBackend(QObject):
     # 轮询间隔调整信号（跨线程安全：工作线程 → GUI 线程）
     _adjust_interval = Signal(int)
 
-    def __init__(self, web_view=None):
+    def __init__(self):
         super().__init__()
-        self.web_view = web_view
         self._scanning = False
         self._last_info = None
         self._last_raw_title = None   # 上一次的原始标题（用于"同一条内容"判定）
+        self._last_audio_fallback = ""   # 上一次音频兜底命中的客户端进程
         self._query_exe = None
         # 空标题计时起点：用于短暂保留上一次内容，避免灵动岛闪回默认形态
         self._empty_since = None
@@ -487,7 +730,7 @@ class SMTCMonitorBackend(QObject):
         if sys.platform != "win32":
             return None
 
-        cache_dir = Path.home() / ".pyisland_lite"
+        cache_dir = Path.home() / ".lsletui"
         try:
             cache_dir.mkdir(parents=True, exist_ok=True)
             exe_path = cache_dir / "smtc_query.exe"
@@ -640,8 +883,8 @@ class SMTCMonitorBackend(QObject):
 
     # --- 视频平台识别（打分机制，多维综合判定） ---
     @staticmethod
-    def _detect_media_type(info, last_type=None):
-        """根据 SMTC 返回的 source / title / artist / duration 综合判断媒体类型。
+    def _detect_media_type(info, last_type=None, window_title=""):
+        """根据 SMTC 返回的 source / title / artist / album / duration 综合判断媒体类型。
 
         返回 (media_type, platform_name)：
           media_type: "video" 或 "music"
@@ -649,12 +892,14 @@ class SMTCMonitorBackend(QObject):
 
         last_type: 上一次的判定结果，用于迟滞（hysteresis），
                    避免相邻两次轮询之间类型来回翻转。
+        window_title: 前台浏览器窗口标题（可选）。网页播放时 SMTC 元数据
+                   通常不含站点名，靠标签标题补出 "哔哩哔哩/YouTube" 等平台。
 
         判定策略（按优先级）：
           1) AUMID 精确命中音乐黑名单 → 强制 music
           2) AUMID 精确命中视频平台 → 强制 video（返回平台名）
           3) AUMID 是纯视频播放器（VLC/MPV/PotPlayer）→ 默认 video
-          4) 其他情况 → 基于标题/artist/时长打分
+          4) 其他情况 → 基于标题/artist/album/窗口标题/时长打分
         """
         source = (info.get("source") or "").lower()
         title = info.get("title") or ""
@@ -681,6 +926,16 @@ class SMTCMonitorBackend(QObject):
         # --- 2) 纯视频播放器（VLC/MPV 等，默认判视频，但让标题特征可覆盖） ---
         source_is_video_player = any(kw in source for kw in VIDEO_PLAYER_SOURCES)
 
+        # 平台/特征匹配的文本上下文：SMTC 元数据 + 前台浏览器标签标题。
+        # 标签标题只在"确实是当前播放内容"时才会被传入（见 _browser_page_title）。
+        context_text = " ".join(
+            x for x in (title, artist, album, window_title) if x).lower()
+
+        # YouTube Music 是音乐服务，不能因为它带 "YouTube" 就被认成视频
+        if is_browser and ("youtube music" in context_text
+                            or "music.youtube" in context_text):
+            return "music", ""
+
         # --- 3) 打分开始 ---
         video_score = 0
         music_score = 0
@@ -697,14 +952,13 @@ class SMTCMonitorBackend(QObject):
                 video_score += 2
                 break
 
-        # 3c) 标题/artist 含视频平台名（+3 分，浏览器外也有效）
-        lower_title_artist = (title + " " + artist).lower()
+        # 3c) 标题/artist/album/浏览器标签含视频平台名（+3 分）
         matched_platform = ""
         for src_keys, _proc, platform in VIDEO_PLATFORM_MAP:
             for key in src_keys:
                 if not _usable_platform_key(key):
                     continue
-                if key.lower() in lower_title_artist:
+                if key.lower() in context_text:
                     video_score += 3
                     matched_platform = platform
                     break
@@ -844,8 +1098,16 @@ class SMTCMonitorBackend(QObject):
         info.setdefault("position_ms", 0)
         info.setdefault("duration_ms", 0)
         prev = prev or {}
+
+        # 网页播放时 SMTC 元数据不含站点名，用前台浏览器标签标题补平台名
+        window_title = ""
+        source = (info.get("source") or "").lower()
+        if info.get("title") and any(
+                kw in source for kw in BROWSER_SOURCE_KEYWORDS):
+            window_title = _browser_page_title(info.get("title"))
+
         media_type, platform = SMTCMonitorBackend._detect_media_type(
-            info, last_type=prev.get("media_type"))
+            info, last_type=prev.get("media_type"), window_title=window_title)
         # 本次没识别出平台名时沿用上一次的，避免第二行标签闪烁
         if media_type == "video" and not platform \
                 and prev.get("media_type") == "video":
@@ -861,9 +1123,6 @@ class SMTCMonitorBackend(QObject):
         return info
 
     # --- 轮询 ---
-    def set_web_view(self, web_view):
-        self.web_view = web_view
-
     def _start_scan_thread(self):
         if self._scanning or self._query_exe is None:
             return
@@ -916,6 +1175,34 @@ class SMTCMonitorBackend(QObject):
             # 直接采用会让时长打分掉档，导致类型在视频/音乐之间来回翻
             if not raw_info.get("duration_ms") and prev.get("duration_ms"):
                 raw_info["duration_ms"] = prev["duration_ms"]
+
+            # SMTC 缺失兜底：抖音等桌面客户端经常不注册 SMTC 会话，或播放中
+            # 整个会话消失（实测抖音客户端就是如此）。此时用系统音频会话确认
+            # 它确实在出声，合成一条视频信息，避免灵动岛直接退回默认形态。
+            if not (raw_info.get("title") or "").strip():
+                audio_app = _active_video_app_from_audio()
+                if audio_app:
+                    platform_name = VIDEO_AUDIO_PROCESS_MAP.get(audio_app, "")
+                    raw_info = {
+                        "playing": True,
+                        "title": VIDEO_FALLBACK_TITLE,
+                        "artist": "",
+                        "album": "",
+                        # 沿用上一条同平台的封面/时长，避免播放中封面突然消失
+                        "thumbnail": (prev.get("thumbnail")
+                                      if prev.get("platform") == platform_name
+                                      else None),
+                        "source": audio_app,
+                        "position_ms": 0,
+                        "duration_ms": (prev.get("duration_ms")
+                                        if prev.get("platform") == platform_name
+                                        else 0),
+                    }
+                    if audio_app != getattr(self, "_last_audio_fallback", ""):
+                        print(f"[SMTC] SMTC 会话缺失，音频检测到 {audio_app} 正在播放，按视频兜底")
+                        self._last_audio_fallback = audio_app
+                elif getattr(self, "_last_audio_fallback", ""):
+                    self._last_audio_fallback = ""
 
             # "同一条内容"判定必须用原始标题：抖音等客户端的口号式标题会被
             # 兜底成"正在播放视频"再存进 _last_info，拿替换后的标题比较会
@@ -1046,19 +1333,6 @@ class SMTCMonitorBackend(QObject):
             self.next_track()
         elif command == "prev":
             self.prev_track()
-
-    # --- 前端推送 ---
-    def _push_to_frontend(self, info):
-        if self.web_view and self.web_view.page():
-            try:
-                payload = json.dumps(info, ensure_ascii=True)
-                js_code = f"window.handleSMTCMusicUpdate && window.handleSMTCMusicUpdate({payload});"
-                self.web_view.page().runJavaScript(js_code)
-            except Exception as e:
-                print(f"[SMTC] 推送到前端失败: {e}")
-
-    def connect_frontend_callback(self):
-        self.music_info_updated.connect(self._push_to_frontend)
 
     def stop(self):
         if self._poll_timer:

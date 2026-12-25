@@ -13,7 +13,7 @@
 检测在 C++ 底层完成（liquid_glass.dll 的 lg_hw_precheck 导出），
 Python 通过 ctypes 取结果。DLL 加载失败时安全降级为"不支持"。
 
-另有"额外依赖检测"（WebView2 运行时、VC++ 2015-2022 x64 运行库），
+另有"额外依赖检测"（VC++ 2015-2022 x64 运行库），
 与特效锁定相互独立，缺失时由启动流程弹窗引导安装。
 """
 import ctypes
@@ -25,7 +25,6 @@ from pathlib import Path
 _DLL_DIR = Path(__file__).resolve().parent
 
 # 依赖下载地址
-WEBVIEW2_URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 VCREDIST_URL = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
 
 
@@ -134,32 +133,15 @@ class HwPrecheck:
 
     # --- 额外依赖检测（独立于特效锁定） ---
     def dependencies(self):
-        """返回 {'webview2': bool, 'vcredist': bool}。缺失才弹窗，缓存复用。"""
+        """返回 {'vcredist': bool}。缺失才弹窗，缓存复用。"""
         if self._deps is None:
             self._deps = {
-                "webview2": self._has_webview2(),
                 "vcredist": self._has_vcredist(),
             }
             missing = [k for k, v in self._deps.items() if not v]
             if missing:
                 print(f"[HwPrecheck] 依赖缺失: {', '.join(missing)}")
         return self._deps
-
-    @staticmethod
-    def _has_webview2():
-        """检测 WebView2 Runtime（Evergreen）。读注册表版本号。"""
-        if sys.platform != "win32":
-            return True
-        subkey = r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
-        for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
-            try:
-                with winreg.OpenKey(root, subkey, 0, winreg.KEY_READ) as k:
-                    ver, _ = winreg.QueryValueEx(k, "pv")
-                    if ver and str(ver) not in ("0.0.0.0",):
-                        return True
-            except OSError:
-                continue
-        return False
 
     @staticmethod
     def _has_vcredist():

@@ -11,7 +11,7 @@
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QByteArray
+from PySide6.QtCore import Qt, QByteArray, QRectF
 from PySide6.QtGui import QFont, QIcon, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QWidget
@@ -97,7 +97,6 @@ STRINGS = {
         "music.play": "播放/暂停",
         "music.next": "下一曲",
         "wait.title": "快捷链接",
-        "wait.website": "官网",
         "wait.thanks": "感谢使用 LsletUI",
         "about.title": "关于 LsletUI",
         "about.help": "帮助",
@@ -106,6 +105,8 @@ STRINGS = {
         "about.bug.fail": "生成日志失败: {err}",
         "about.bug.saved": "Bug 日志已保存到:\n{path}",
         "about.settingsHint": "设置请从系统托盘图标打开，无需点击灵动岛。",
+        "about.musicPlatforms": "支持音乐平台",
+        "about.hardwarePlatforms": "支持硬件平台",
         # 设置页（SettingsPageWidget）
         "settings.theme": "主题",
         "settings.theme.dark": "深色（黑）",
@@ -208,7 +209,6 @@ STRINGS = {
         "music.play": "Play/Pause",
         "music.next": "Next",
         "wait.title": "Quick links",
-        "wait.website": "Website",
         "wait.thanks": "Thanks for using LsletUI",
         "about.title": "About LsletUI",
         "about.help": "Help",
@@ -217,6 +217,8 @@ STRINGS = {
         "about.bug.fail": "Failed to generate log: {err}",
         "about.bug.saved": "Bug report saved to:\n{path}",
         "about.settingsHint": "Open Settings from the system tray. You do not need to click the island.",
+        "about.musicPlatforms": "Supported music platforms",
+        "about.hardwarePlatforms": "Supported hardware platforms",
         # Settings page (SettingsPageWidget)
         "settings.theme": "Theme",
         "settings.theme.dark": "Dark",
@@ -239,6 +241,7 @@ STRINGS = {
         "log.openTerminal.tip": "Open Windows Terminal / PowerShell in the log folder",
         "log.copyAll": "Copy all",
         "log.clear": "Clear view",
+        # Root module
     },
     "zh-TW": {
         "app.title": "LsletUI",
@@ -316,7 +319,6 @@ STRINGS = {
         "music.play": "播放/暫停",
         "music.next": "下一首",
         "wait.title": "快速連結",
-        "wait.website": "官方網站",
         "wait.thanks": "感謝使用 LsletUI",
         "about.title": "關於 LsletUI",
         "about.help": "說明",
@@ -325,6 +327,8 @@ STRINGS = {
         "about.bug.fail": "產生日誌失敗: {err}",
         "about.bug.saved": "問題日誌已儲存至:\n{path}",
         "about.settingsHint": "請從系統匣圖示開啟設定，無須點選動態島。",
+        "about.musicPlatforms": "支援音樂平台",
+        "about.hardwarePlatforms": "支援硬體平台",
         "settings.theme": "主題",
         "settings.theme.dark": "深色（黑）",
         "settings.theme.light": "淺色（白）",
@@ -422,7 +426,6 @@ STRINGS = {
         "music.play": "再生／一時停止",
         "music.next": "次へ",
         "wait.title": "クイックリンク",
-        "wait.website": "公式サイト",
         "wait.thanks": "LsletUI をご利用いただきありがとうございます",
         "about.title": "LsletUI について",
         "about.help": "ヘルプ",
@@ -431,6 +434,8 @@ STRINGS = {
         "about.bug.fail": "ログの生成に失敗しました: {err}",
         "about.bug.saved": "バグログを保存しました:\n{path}",
         "about.settingsHint": "設定はシステムトレイのアイコンから開いてください。アイランドをクリックする必要はありません。",
+        "about.musicPlatforms": "対応音楽プラットフォーム",
+        "about.hardwarePlatforms": "対応ハードウェアプラットフォーム",
         "settings.theme": "テーマ",
         "settings.theme.dark": "ダーク（黒）",
         "settings.theme.light": "ライト（白）",
@@ -528,7 +533,6 @@ STRINGS = {
         "music.play": "재생/일시정지",
         "music.next": "다음 곡",
         "wait.title": "빠른 링크",
-        "wait.website": "공식 사이트",
         "wait.thanks": "LsletUI를 사용해 주셔서 감사해요",
         "about.title": "LsletUI 정보",
         "about.help": "도움말",
@@ -537,6 +541,8 @@ STRINGS = {
         "about.bug.fail": "로그 생성 실패: {err}",
         "about.bug.saved": "버그 로그가 저장되었어요:\n{path}",
         "about.settingsHint": "설정은 시스템 트레이 아이콘에서 열어 주세요. 아일랜드를 클릭할 필요가 없어요.",
+        "about.musicPlatforms": "지원 음악 플랫폼",
+        "about.hardwarePlatforms": "지원 하드웨어 플랫폼",
         "settings.theme": "테마",
         "settings.theme.dark": "어둡게(검정)",
         "settings.theme.light": "밝게(흰색)",
@@ -634,7 +640,6 @@ STRINGS = {
         "music.play": "Wiedergabe/Pause",
         "music.next": "Weiter",
         "wait.title": "Quicklinks",
-        "wait.website": "Website",
         "wait.thanks": "Danke, dass du LsletUI verwendest",
         "about.title": "Über LsletUI",
         "about.help": "Hilfe",
@@ -643,6 +648,8 @@ STRINGS = {
         "about.bug.fail": "Protokoll konnte nicht erstellt werden: {err}",
         "about.bug.saved": "Fehlerprotokoll gespeichert unter:\n{path}",
         "about.settingsHint": "Öffne die Einstellungen über das Symbol im Infobereich. Du musst nicht auf die Island klicken.",
+        "about.musicPlatforms": "Unterstützte Musikplattformen",
+        "about.hardwarePlatforms": "Unterstützte Hardware-Plattformen",
         "settings.theme": "Design",
         "settings.theme.dark": "Dunkel (Schwarz)",
         "settings.theme.light": "Hell (Weiß)",
@@ -740,7 +747,6 @@ STRINGS = {
         "music.play": "Играть/Пауза",
         "music.next": "Следующий",
         "wait.title": "Быстрые ссылки",
-        "wait.website": "Сайт",
         "wait.thanks": "Спасибо за использование LsletUI",
         "about.title": "О LsletUI",
         "about.help": "Справка",
@@ -749,6 +755,8 @@ STRINGS = {
         "about.bug.fail": "Не удалось создать журнал: {err}",
         "about.bug.saved": "Журнал ошибки сохранён:\n{path}",
         "about.settingsHint": "Открывайте настройки из значка в системном трее. Нажимать на остров не нужно.",
+        "about.musicPlatforms": "Поддерживаемые музыкальные платформы",
+        "about.hardwarePlatforms": "Поддерживаемые аппаратные платформы",
         "settings.theme": "Тема",
         "settings.theme.dark": "Тёмная (чёрная)",
         "settings.theme.light": "Светлая (белая)",
@@ -846,7 +854,6 @@ STRINGS = {
         "music.play": "Phát/Tạm dừng",
         "music.next": "Bài tiếp",
         "wait.title": "Liên kết nhanh",
-        "wait.website": "Trang chủ",
         "wait.thanks": "Cảm ơn bạn đã dùng LsletUI",
         "about.title": "Giới thiệu LsletUI",
         "about.help": "Trợ giúp",
@@ -855,6 +862,8 @@ STRINGS = {
         "about.bug.fail": "Tạo nhật ký thất bại: {err}",
         "about.bug.saved": "Nhật ký lỗi đã lưu vào:\n{path}",
         "about.settingsHint": "Mở Cài đặt từ biểu tượng khay hệ thống, không cần nhấp vào đảo.",
+        "about.musicPlatforms": "Nền tảng nhạc hỗ trợ",
+        "about.hardwarePlatforms": "Nền tảng phần cứng hỗ trợ",
         "settings.theme": "Chủ đề",
         "settings.theme.dark": "Tối (đen)",
         "settings.theme.light": "Sáng (trắng)",
@@ -908,7 +917,8 @@ def _load_svg_icon(path: Path, color: str, size: int = 16) -> QIcon:
     pixmap = QPixmap(size, size)
     pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)
-    renderer.render(painter)
+    painter.setRenderHint(QPainter.Antialiasing)
+    renderer.render(painter, QRectF(0, 0, size, size))
     painter.end()
     return QIcon(pixmap)
 
@@ -1037,22 +1047,17 @@ _DARK_QSS = """
             color: #6c6c7c;
             font-size: 12px;
         }
-
-        /* ===== 拖放区（待办页复用） ===== */
-        QLabel#dropZone {
-            background: #12121a;
-            color: #8c8c9c;
-            border: 1px dashed #33334a;
-            border-radius: 12px;
+        /* 关于页「支持平台」logo 墙 */
+        QLabel#sectionTitle {
+            color: #ffffff;
             font-size: 13px;
+            font-weight: 600;
         }
-        QLabel#dropZone:hover {
-            border-color: #3a8dff;
-            background: rgba(58, 141, 255, 0.08);
-            color: #b8c8ff;
+        QLabel#logoCaption {
+            color: #8a8a9c;
+            font-size: 11px;
         }
-
-        /* ===== 条目行（待办页复用） ===== */
+        /* ===== 列表条目 ===== */
         QFrame#convRow {
             background: #181822;
             border: 1px solid #242430;
@@ -1105,20 +1110,6 @@ _DARK_QSS = """
         QPushButton#convRemove:hover {
             color: #ff453a;
             background: rgba(255, 69, 58, 0.12);
-        }
-        QProgressBar#convProgress {
-            background: #12121a;
-            border: none;
-            border-radius: 2px;
-        }
-        QProgressBar#convProgress::chunk {
-            background: #3a8dff;
-            border-radius: 2px;
-        }
-        QFrame#convOut {
-            background: #181822;
-            border: 1px solid #242430;
-            border-radius: 9px;
         }
         QPushButton#convPrimary {
             background: #3a8dff;
@@ -1255,6 +1246,10 @@ _DARK_QSS = """
             border: none;
             background: transparent;
         }
+        /* 视口与内容容器透明，否则深色主题下滚动区会露出默认白底 */
+        QScrollArea, QScrollArea > QWidget > QWidget {
+            background: transparent;
+        }
         QScrollBar:vertical {
             background: transparent;
             width: 8px;
@@ -1339,7 +1334,7 @@ _DARK_GLASS_QSS = """
         }
 
         /* 次要文字在玻璃上需要更高对比度 */
-        QLabel#hint, QLabel#convStatus, QLabel#pageSubtitle {
+        QLabel#hint, QLabel#convStatus, QLabel#pageSubtitle, QLabel#logoCaption {
             color: #b0b0c0;
         }
         QLabel#convNameDone {
@@ -1359,7 +1354,7 @@ _DARK_GLASS_QSS = """
         }
 
         /* 卡片：半透明面 + 细高光边框（折射层负责边缘的玻璃反光） */
-        QFrame#card, QFrame#convRow, QFrame#convOut {
+        QFrame#card, QFrame#convRow {
             background: rgba(28, 28, 40, 180);
             border: 1px solid rgba(255, 255, 255, 30);
         }
@@ -1386,14 +1381,10 @@ _DARK_GLASS_QSS = """
             border: 1px solid rgba(255, 255, 255, 36);
         }
 
-        /* 列表 / 拖放区 */
+        /* 列表 */
         QListWidget {
             background: rgba(12, 12, 18, 150);
             border: 1px solid rgba(255, 255, 255, 26);
-        }
-        QLabel#dropZone {
-            background: rgba(12, 12, 18, 150);
-            border: 1px dashed rgba(255, 255, 255, 46);
         }
 
         /* 按钮：玻璃薄片 */
@@ -1432,10 +1423,7 @@ _DARK_GLASS_QSS = """
             background: rgba(58, 141, 255, 170);
         }
 
-        /* 进度条 / 复选框 / 滚动条 */
-        QProgressBar#convProgress {
-            background: rgba(255, 255, 255, 26);
-        }
+        /* 复选框 / 滚动条 */
         QCheckBox::indicator {
             background: rgba(12, 12, 18, 150);
             border: 1px solid rgba(255, 255, 255, 56);
@@ -1562,22 +1550,17 @@ _LIGHT_QSS = """
             color: #9a9aa6;
             font-size: 12px;
         }
-
-        /* ===== 拖放区（待办页复用） ===== */
-        QLabel#dropZone {
-            background: #fbfbfd;
-            color: #9a9aa6;
-            border: 1px dashed #d0d2da;
-            border-radius: 12px;
+        /* 关于页「支持平台」logo 墙 */
+        QLabel#sectionTitle {
+            color: #0a0a0f;
             font-size: 13px;
+            font-weight: 600;
         }
-        QLabel#dropZone:hover {
-            border-color: #3a8dff;
-            background: rgba(58, 141, 255, 0.08);
-            color: #3a8dff;
+        QLabel#logoCaption {
+            color: #6a6a78;
+            font-size: 11px;
         }
-
-        /* ===== 条目行（待办页复用） ===== */
+        /* ===== 列表条目 ===== */
         QFrame#convRow {
             background: #ffffff;
             border: 1px solid #e2e4ea;
@@ -1630,20 +1613,6 @@ _LIGHT_QSS = """
         QPushButton#convRemove:hover {
             color: #e0342a;
             background: rgba(224, 52, 42, 0.10);
-        }
-        QProgressBar#convProgress {
-            background: #eceef2;
-            border: none;
-            border-radius: 2px;
-        }
-        QProgressBar#convProgress::chunk {
-            background: #3a8dff;
-            border-radius: 2px;
-        }
-        QFrame#convOut {
-            background: #ffffff;
-            border: 1px solid #e2e4ea;
-            border-radius: 9px;
         }
         QPushButton#convPrimary {
             background: #3a8dff;
@@ -1778,6 +1747,10 @@ _LIGHT_QSS = """
             border: none;
             background: transparent;
         }
+        /* 视口与内容容器透明，否则浅色主题下滚动区比页面底色更白 */
+        QScrollArea, QScrollArea > QWidget > QWidget {
+            background: transparent;
+        }
         QScrollBar:vertical {
             background: transparent;
             width: 8px;
@@ -1855,7 +1828,7 @@ _LIGHT_GLASS_QSS = """
             /* 与玻璃面板圆角对齐，避免方形窗口角压住玻璃的圆角 */
             border-radius: 20px;
         }
-        QLabel#hint, QLabel#convStatus, QLabel#pageSubtitle {
+        QLabel#hint, QLabel#convStatus, QLabel#pageSubtitle, QLabel#logoCaption {
             color: #575763;
         }
         QLabel#convNameDone {
@@ -1872,7 +1845,7 @@ _LIGHT_GLASS_QSS = """
             border-left: 3px solid #2f7ae5;
         }
 
-        QFrame#card, QFrame#convRow, QFrame#convOut {
+        QFrame#card, QFrame#convRow {
             background: rgba(255, 255, 255, 205);
             border: 1px solid rgba(255, 255, 255, 200);
         }
@@ -1900,10 +1873,6 @@ _LIGHT_GLASS_QSS = """
         QListWidget {
             background: rgba(255, 255, 255, 190);
             border: 1px solid rgba(255, 255, 255, 190);
-        }
-        QLabel#dropZone {
-            background: rgba(255, 255, 255, 190);
-            border: 1px dashed rgba(0, 0, 0, 48);
         }
 
         QPushButton {
@@ -1943,9 +1912,6 @@ _LIGHT_GLASS_QSS = """
             color: #ffffff;
         }
 
-        QProgressBar#convProgress {
-            background: rgba(0, 0, 0, 26);
-        }
         QCheckBox::indicator {
             background: rgba(255, 255, 255, 215);
             border: 1px solid rgba(0, 0, 0, 60);

@@ -10,13 +10,13 @@ from pathlib import Path
 
 from PySide6.QtCore import (Qt, QTimer, QSize, QSizeF, QPoint, QPointF,
                             QRect, QRectF, QUrl,
-                            QPropertyAnimation, QVariantAnimation, QEasingCurve,
-                            Property, QAbstractAnimation, Signal, QDateTime)
+                            QPropertyAnimation, QEasingCurve,
+                            Property, Signal, QDateTime)
 from PySide6.QtGui import (QIcon, QColor, QPainter, QBrush, QPen,
                            QPainterPath, QLinearGradient, QFontMetrics,
                            QPixmap, QImage, QDesktopServices)
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget,
-                               QMessageBox, QSystemTrayIcon, QMenu)
+                               QSystemTrayIcon, QMenu)
 from PySide6.QtGui import QAction
 
 # 导入资源路径兼容模块
@@ -31,12 +31,6 @@ from capsule_app.debug_log import dlog
 PROJECT_ROOT = get_resource_path("")
 CONFIG_FILE = get_config_path()
 
-# 检测到游戏后，等待首帧帧率数据的宽限时长（毫秒）。
-# 超过该时长仍无数据（如用户取消 PresentMon 提权）则兜底切入游戏形态，
-# 避免灵动岛「先以空占位的瘦小样式出现、稍后才正常显示帧率」。
-GAME_ENTER_GRACE_MS = 2000
-
-
 def load_config():
     """加载配置"""
     default = {
@@ -47,27 +41,10 @@ def load_config():
         # 视频形态：与音乐尺寸相同，但独立配置方便调整
         "video_collapsed": {"width": 280, "height": 44},
         "video_hover": {"width": 340, "height": 56},
-        "download_collapsed": {"width": 270, "height": 44},
-        "download_hover": {"width": 400, "height": 56},
         "bt_notify": {"width": 300, "height": 64},
         "clipboard_notify": {"width": 310, "height": 48},
         "hw_alert": {"width": 348, "height": 84},
-        "calendar_notify": {"width": 320, "height": 64},
         "todo_notify": {"width": 320, "height": 64},
-        "call_active": {"width": 248, "height": 44},
-        "call_hover": {"width": 310, "height": 56},
-        "code_notify": {"width": 320, "height": 56},
-        "transfer_notify": {"width": 320, "height": 56},
-        # 验证码抓取（Windows 通知中心轮询）
-        "code_sniffer": {
-            "enabled": True,
-            "min_digits": 4,
-            "max_digits": 8,
-            "poll_interval_ms": 4000,
-            "dedup_seconds": 300,
-            "ignore_apps": ["LsletUI"],
-            "request_access": False,
-        },
         "background_color": "#000000",
         "background_alpha": 0.92,
         "anchor": "top_center",
@@ -157,9 +134,6 @@ class DynamicIslandWidget(QWidget):
     clicked = Signal()
     media_control_clicked = Signal(str)  # "playpause" | "next" | "prev"
     open_link_requested = Signal(str)  # 剪贴板通知上的"打开"按钮（链接文本）
-    calendar_open_requested = Signal(str)  # 日历通知点击：打开 Outlook 约会（EntryID）
-    code_copy_requested = Signal()  # 验证码通知点击：复制验证码到剪贴板
-    transfer_open_requested = Signal()  # 手机互传完成提示点击：打开接收目录
 
     def __init__(self, config, parent=None):
         super().__init__(parent)
@@ -183,11 +157,6 @@ class DynamicIslandWidget(QWidget):
         self._video_collapsed_size = QSize(video_collapsed["width"], video_collapsed["height"])
         self._video_hover_size = QSize(video_hover["width"], video_hover["height"])
 
-        download_collapsed = config.get("download_collapsed", {"width": 270, "height": 44})
-        download_hover = config.get("download_hover", {"width": 400, "height": 56})
-        self._download_collapsed_size = QSize(download_collapsed["width"], download_collapsed["height"])
-        self._download_hover_size = QSize(download_hover["width"], download_hover["height"])
-
         bt_notify = config.get("bt_notify", {"width": 300, "height": 64})
         self._bt_notify_size = QSize(bt_notify["width"], bt_notify["height"])
 
@@ -199,50 +168,14 @@ class DynamicIslandWidget(QWidget):
         hw_alert = config.get("hw_alert", {"width": 348, "height": 84})
         self._hw_alert_size = QSize(hw_alert["width"], hw_alert["height"])
 
-        calendar_notify = config.get(
-            "calendar_notify", {"width": 320, "height": 64})
-        self._calendar_notify_size = QSize(calendar_notify["width"],
-                                           calendar_notify["height"])
-
-        # 待办到点提醒形态（与日历通知同尺寸，独立状态）
+        # 待办到点提醒形态
         todo_notify = config.get("todo_notify", {"width": 320, "height": 64})
         self._todo_notify_size = QSize(todo_notify["width"],
                                        todo_notify["height"])
 
-        # 验证码通知形态（来源 + 验证码 + 点击复制）
-        code_notify = config.get("code_notify", {"width": 320, "height": 56})
-        self._code_notify_size = QSize(code_notify["width"],
-                                       code_notify["height"])
-
-        # 手机互传完成提示形态（与验证码通知同尺寸，独立状态）
-        transfer_notify = config.get(
-            "transfer_notify", {"width": 320, "height": 56})
-        self._transfer_notify_size = QSize(transfer_notify["width"],
-                                           transfer_notify["height"])
-
-        call_active = config.get("call_active", {"width": 248, "height": 44})
-        call_hover = config.get("call_hover", {"width": 310, "height": 56})
-        self._call_active_size = QSize(call_active["width"],
-                                       call_active["height"])
-        self._call_hover_size = QSize(call_hover["width"],
-                                      call_hover["height"])
-
         # 硬件高负载告警（后端做阈值+迟滞，岛只负责展示与形变）
         self._hw_alert = False
         self._hw_stats = None
-
-        # 游戏帧率（PresentMon 采集，游戏中在岛上直接显示 FPS + 温度/内存）
-        self._game_fps = None
-        # 游戏形态复用的系统指标（CPU/GPU 温度、内存占用），来源于硬件采样
-        self._sys_stats = {}
-        game_fps_collapsed = config.get(
-            "game_fps_collapsed", {"width": 312, "height": 44})
-        game_fps_hover = config.get(
-            "game_fps_hover", {"width": 352, "height": 56})
-        self._game_fps_collapsed_size = QSize(
-            game_fps_collapsed["width"], game_fps_collapsed["height"])
-        self._game_fps_hover_size = QSize(
-            game_fps_hover["width"], game_fps_hover["height"])
 
         # 剪贴板复制瞬时通知（dict: kind/preview/url/image/...）
         self._clipboard_event = None
@@ -252,62 +185,20 @@ class DynamicIslandWidget(QWidget):
         self._clip_scaled_pixmap = None
         self._clip_scaled_pixmap_key = None
 
-        # 验证码通知（dict: code/source），点击整块即复制
-        self._code_event = None
-        self._code_hide_timer = None
-        self._code_copied = False
-
-        # 手机互传完成提示（dict: name/size/count/dir），点击打开接收目录
-        self._transfer_event = None
-        self._transfer_hide_timer = None
-
         # 蓝牙耳机连接/断开瞬时通知（dict: name/connected），仅展示数秒
         self._bt_event = None
         self._bt_hide_timer = None
         self._bt_icon_scale = 1.0
-
-        # 日历下一条日程临近提醒（dict: subject/start/end/location/entry_id）
-        self._calendar_event = None
-        self._cal_hide_timer = None
-        self._cal_icon_scale = 1.0
-        self._calendar_open_id = None
 
         # 待办到点提醒（dict: id/text/remindAt），点击打开控制台待办页
         self._todo_event = None
         self._todo_hide_timer = None
         self._todo_icon_scale = 1.0
 
-        # Teams/微信通话状态（dict: active/app/app_name/started_at/elapsed）
-        self._call_info = None
-        self._call_end_timer = None
-        self._call_icon_scale = 1.0
-        self._call_tick_timer = QTimer(self)
-        self._call_tick_timer.setInterval(1000)  # 通话计时每秒刷新
-        self._call_tick_timer.timeout.connect(self.update)
-
-        # Mora 语音助手状态（dict: state=listening|thinking|speaking/name）
-        self._mora_state = None
-        self._mora_wave = 0
-        self._mora_tick = QTimer(self)
-        self._mora_tick.setInterval(200)   # 声波动效 200ms/帧（原 160ms，降低重绘频率）
-        self._mora_tick.timeout.connect(self._on_mora_tick)
-        mora_state_cfg = config.get("mora_state", {"width": 260, "height": 52})
-        self._mora_state_size = QSize(mora_state_cfg["width"],
-                                      mora_state_cfg["height"])
-
         # 音乐信息
         self._music_info = None  # dict: playing/title/artist/thumbnail(b64)
         self._music_thumb = None  # QPixmap
         self._music_thumb_src = None  # 当前封面的 base64，避免每次进度推送重复解码
-
-        # 下载信息（dict: active/state/filename/received/total/speed/count）
-        self._download_info = None
-
-        # 下载动画：img/进度条*.svg 五帧循环（未知总大小时的不确定进度）
-        self._dl_frame = 0
-        self._dl_anim_timer = QTimer(self)
-        self._dl_anim_timer.setInterval(160)  # 5 帧 × 160ms = 800ms 一循环（原 120ms，降低重绘频率）
-        self._dl_anim_timer.timeout.connect(self._on_dl_anim_tick)
 
         # 无阴影：阴影边距设为 0
         self._shadow_margin = 0
@@ -365,7 +256,6 @@ class DynamicIslandWidget(QWidget):
             "circle_bg": QColor(255, 255, 255, 30),
             "circle_bg_soft": QColor(255, 255, 255, 26),
             "circle_bg_weak": QColor(255, 255, 255, 20),
-            "circle_bg_mora": QColor(255, 255, 255, 28),
             # 状态色
             "ok": QColor(48, 209, 88),
             "warn": QColor(255, 199, 88),
@@ -467,20 +357,10 @@ class DynamicIslandWidget(QWidget):
         self._clip_pop_anim.setEasingCurve(QEasingCurve.OutBack)
         self._clip_pop_anim.setDuration(480)
 
-        # 日历通知图标的弹出（回弹）动画
-        self._cal_pop_anim = QPropertyAnimation(self, b"calIconScale", self)
-        self._cal_pop_anim.setEasingCurve(QEasingCurve.OutBack)
-        self._cal_pop_anim.setDuration(480)
-
         # 待办提醒图标的弹出（回弹）动画
         self._todo_pop_anim = QPropertyAnimation(self, b"todoIconScale", self)
         self._todo_pop_anim.setEasingCurve(QEasingCurve.OutBack)
         self._todo_pop_anim.setDuration(480)
-
-        # 通话状态图标的弹出（回弹）动画
-        self._call_pop_anim = QPropertyAnimation(self, b"callIconScale", self)
-        self._call_pop_anim.setEasingCurve(QEasingCurve.OutBack)
-        self._call_pop_anim.setDuration(480)
 
     # --- 动画属性 ---
     def _get_animated_size(self):
@@ -517,16 +397,6 @@ class DynamicIslandWidget(QWidget):
 
     clipIconScale = Property(float, _get_clip_icon_scale, _set_clip_icon_scale)
 
-    # --- 日历图标弹出缩放属性 ---
-    def _get_cal_icon_scale(self):
-        return self._cal_icon_scale
-
-    def _set_cal_icon_scale(self, scale):
-        self._cal_icon_scale = float(scale)
-        self.update()
-
-    calIconScale = Property(float, _get_cal_icon_scale, _set_cal_icon_scale)
-
     # --- 待办提醒图标弹出缩放属性 ---
     def _get_todo_icon_scale(self):
         return self._todo_icon_scale
@@ -537,50 +407,15 @@ class DynamicIslandWidget(QWidget):
 
     todoIconScale = Property(float, _get_todo_icon_scale, _set_todo_icon_scale)
 
-    # --- 通话图标弹出缩放属性 ---
-    def _get_call_icon_scale(self):
-        return self._call_icon_scale
-
-    def _set_call_icon_scale(self, scale):
-        self._call_icon_scale = float(scale)
-        self.update()
-
-    callIconScale = Property(float, _get_call_icon_scale, _set_call_icon_scale)
-
-    # --- 目标尺寸 ---
-    def _download_visible(self):
-        """下载胶囊是否可见（下载中 / 暂停 / 完成提示期间）"""
-        info = self._download_info
-        return bool(info and (info.get("active") or info.get("state") == "completed"))
-
-    def _game_fps_visible(self):
-        """游戏帧率胶囊是否可见（检测到游戏即显示，FPS 数据可稍后到达）"""
-        info = self._game_fps
-        return bool(info and info.get("running"))
-
     def _current_collapsed_size(self):
-        if self._code_event is not None:
-            return self._code_notify_size
-        if self._transfer_event is not None:
-            return self._transfer_notify_size
         if self._clipboard_event is not None:
             return self._clipboard_notify_size
         if self._bt_event is not None:
             return self._bt_notify_size
-        if self._calendar_event is not None:
-            return self._calendar_notify_size
         if self._todo_event is not None:
             return self._todo_notify_size
-        if self._call_info is not None:
-            return self._call_active_size
-        if self._mora_state is not None:
-            return self._mora_state_size
         if self._hw_alert:
             return self._hw_alert_size
-        if self._game_fps_visible():
-            return self._game_fps_collapsed_size
-        if self._download_visible():
-            return self._download_collapsed_size
         if self._music_info and self._music_info.get("title"):
             # 视频形态：与音乐互斥，由 media_type 决定
             if self._music_info.get("media_type") == "video":
@@ -589,28 +424,14 @@ class DynamicIslandWidget(QWidget):
         return self._collapsed_size
 
     def _current_hover_size(self):
-        if self._code_event is not None:
-            return self._code_notify_size
-        if self._transfer_event is not None:
-            return self._transfer_notify_size
         if self._clipboard_event is not None:
             return self._clipboard_notify_size
         if self._bt_event is not None:
             return self._bt_notify_size
-        if self._calendar_event is not None:
-            return self._calendar_notify_size
         if self._todo_event is not None:
             return self._todo_notify_size
-        if self._call_info is not None:
-            return self._call_hover_size
-        if self._mora_state is not None:
-            return self._mora_state_size
         if self._hw_alert:
             return self._hw_alert_size
-        if self._game_fps_visible():
-            return self._game_fps_hover_size
-        if self._download_visible():
-            return self._download_hover_size
         if self._music_info and self._music_info.get("title"):
             if self._music_info.get("media_type") == "video":
                 return self._video_hover_size
@@ -684,17 +505,12 @@ class DynamicIslandWidget(QWidget):
             # （剪贴板/蓝牙瞬时通知展示中不改尺寸，避免内容与尺寸错位）
             if new_title and not old_title and self._clipboard_event is None \
                     and self._bt_event is None \
-                    and self._calendar_event is None \
-                    and self._todo_event is None \
-                    and self._code_event is None \
-                    and self._transfer_event is None:
+                    and self._todo_event is None:
                 self._expand(duration=200)
                 QTimer.singleShot(2500, self._auto_collapse)
             # 同类型切换但无新标题（极少）：也展开一下
             elif type_changed and self._clipboard_event is None \
-                    and self._bt_event is None \
-                    and self._code_event is None \
-                    and self._transfer_event is None:
+                    and self._bt_event is None:
                 self._expand(duration=200)
                 QTimer.singleShot(2000, self._auto_collapse)
         self.update()
@@ -724,175 +540,6 @@ class DynamicIslandWidget(QWidget):
         if not self.underMouse() and self._state == "hover":
             self._collapse()
 
-    # --- 游戏帧率 ---
-    def set_game_fps_info(self, info):
-        """设置游戏帧率信息（dict: running/fps/process/frame_time）"""
-        old_visible = self._game_fps_visible()
-        self._game_fps = info if info and info.get("running") else None
-        now_visible = self._game_fps_visible()
-
-        if now_visible and not old_visible:
-            # 游戏开始：直接切换为瘦小帧率形态（窗口层同步钉到右上角），
-            # 不做展开提示，避免遮挡游戏画面；尺寸直接到位，不再从小尺寸放大
-            target = (self._current_hover_size() if self._state == "hover"
-                      else self._current_collapsed_size())
-            self._snap_to(target)
-        elif not now_visible and old_visible and self._state == "collapsed":
-            self._animate_to(self._current_collapsed_size(), 220)
-        self.update()
-
-    def set_system_stats(self, stats):
-        """更新游戏形态里展示的系统指标（CPU/GPU 温度、内存占用）
-
-        复用硬件监控的既有采样（约 2s 一次），无游戏形态时只缓存不重绘，
-        不额外增加采集或刷新开销。
-        """
-        if not stats:
-            return
-        self._sys_stats = {
-            "cpu": stats.get("cpu"),
-            "cpu_temp": stats.get("cpu_temp"),
-            "gpu_temp": stats.get("gpu_temp"),
-            "mem": stats.get("mem"),
-        }
-        if self._game_fps_visible():
-            self.update()
-
-    @staticmethod
-    def _fmt_temp(value):
-        """温度值格式化：拿不到温度时显示 --，不伪造数据"""
-        try:
-            return f"{int(round(float(value)))}℃"
-        except (TypeError, ValueError):
-            return "--"
-
-    @staticmethod
-    def _fmt_percent(value):
-        """百分比格式化：无数据时显示 --"""
-        try:
-            return f"{int(round(float(value)))}%"
-        except (TypeError, ValueError):
-            return "--"
-
-    def _paint_game_fps_content(self, painter, rect):
-        """绘制游戏帧率：大号 FPS 数字 + 单位 + CPU/GPU 温度 + 内存占用"""
-        info = self._game_fps or {}
-        stats = self._sys_stats or {}
-        fps = float(info.get("fps") or 0)
-        alpha = 230 if not self._dimmed else 130
-
-        left, top = rect.left(), rect.top()
-        w, h = rect.width(), rect.height()
-        pad = 12
-
-        if fps > 0:
-            fps_text = str(int(round(fps))) if fps >= 100 else f"{fps:.1f}"
-        else:
-            # 采集器尚未产出数据（提权中/无输出）时显示占位，避免出现 0.0
-            fps_text = "--"
-        num_font = self._get_font(19, True)
-        fm = self._get_fm(19, True)
-        num_w = fm.horizontalAdvance(fps_text)
-
-        painter.setFont(num_font)
-        painter.setPen(QColor(255, 255, 255, alpha))
-        painter.drawText(QRectF(left + pad, top, num_w + 6, h),
-                         Qt.AlignLeft | Qt.AlignVCenter, fps_text)
-
-        unit_x = left + pad + num_w + 5
-        unit_fm = self._get_fm(8, True)
-        unit_w = unit_fm.horizontalAdvance("FPS")
-        painter.setFont(self._get_font(8, True))
-        painter.setPen(QColor(255, 255, 255, 150 if not self._dimmed else 90))
-        painter.drawText(QRectF(unit_x, top + h * 0.52, unit_w + 2, 14),
-                         Qt.AlignLeft | Qt.AlignVCenter, "FPS")
-
-        # FPS 之后依次追加：CPU 温度 / GPU 温度 / 内存占用（无数据时显示 --）
-        label_font = self._get_font(8)
-        value_font = self._get_font(10, True)
-        fm_label = self._get_fm(8)
-        fm_value = self._get_fm(10, True)
-        label_pen = QColor(255, 255, 255, 140 if not self._dimmed else 85)
-        value_pen = QColor(255, 255, 255, 225 if not self._dimmed else 125)
-
-        # CPU：Windows 无可靠的 CPU 温度来源（cpu_temp 恒为 None），
-        # 此时显示同一路采样里真实的 CPU 占用率，而不是一直显示 --
-        cpu_temp = stats.get("cpu_temp")
-        cpu_text = (self._fmt_temp(cpu_temp) if cpu_temp is not None
-                    else self._fmt_percent(stats.get("cpu")))
-        x = unit_x + unit_w + 10
-        groups = (
-            ("CPU", cpu_text),
-            ("GPU", self._fmt_temp(stats.get("gpu_temp"))),
-            ("内存", self._fmt_percent(stats.get("mem"))),
-        )
-        for index, (label, value) in enumerate(groups):
-            if index:
-                x += 12
-            label_w = fm_label.horizontalAdvance(label)
-            painter.setFont(label_font)
-            painter.setPen(label_pen)
-            painter.drawText(QRectF(x, top, label_w + 1, h),
-                             Qt.AlignLeft | Qt.AlignVCenter, label)
-            x += label_w + 3
-            value_w = fm_value.horizontalAdvance(value)
-            painter.setFont(value_font)
-            painter.setPen(value_pen)
-            painter.drawText(QRectF(x, top, value_w + 2, h),
-                             Qt.AlignLeft | Qt.AlignVCenter, value)
-            x += value_w
-
-    # --- 下载信息 ---
-    def set_download_info(self, info):
-        """设置下载信息并触发布局更新
-
-        info: active/state(downloading|paused|completed|idle)/
-              filename/received/total/speed/count
-        """
-        old = self._download_info or {}
-        old_visible = self._download_visible()
-        self._download_info = info
-        now_visible = self._download_visible()
-
-        if now_visible and not old_visible:
-            # 新下载开始 / 下载完成：灵动岛标志性展开提示后收回
-            # （剪贴板/蓝牙/日历瞬时通知展示中不改尺寸，避免内容与尺寸错位）
-            if self._clipboard_event is None and self._bt_event is None \
-                    and self._calendar_event is None \
-                    and self._todo_event is None \
-                    and self._code_event is None \
-                    and self._transfer_event is None:
-                self._expand(duration=240)
-                QTimer.singleShot(2200, self._auto_collapse)
-        elif now_visible and not old.get("active") and self._state == "collapsed":
-            # 完成提示结束回到下载中，或反之：收起态尺寸不变，仅重绘
-            pass
-        elif not now_visible and old_visible and self._state == "collapsed":
-            # 下载流程整体结束：从下载尺寸动画回默认/音乐尺寸
-            self._animate_to(self._current_collapsed_size(), 220)
-        self._update_dl_anim_timer()
-        self.update()
-
-    # --- 下载动画（不确定进度五帧） ---
-    def _on_dl_anim_tick(self):
-        self._dl_frame = (self._dl_frame + 1) % 5
-        self.update()
-
-    def _dl_indeterminate(self):
-        """是否处于“总大小未知”的活跃下载状态"""
-        info = self._download_info
-        return bool(info and info.get("active")
-                    and info.get("state") == "downloading"
-                    and not float(info.get("total") or 0))
-
-    def _update_dl_anim_timer(self):
-        """仅在不确定进度下载中播放动画，其余状态停止（暂停时冻结在当前帧）"""
-        if self._dl_indeterminate():
-            if not self._dl_anim_timer.isActive():
-                self._dl_anim_timer.start()
-        elif self._dl_anim_timer.isActive():
-            self._dl_anim_timer.stop()
-
     # --- 蓝牙耳机连接/断开通知 ---
     BT_TOAST_MS = 3000
 
@@ -905,9 +552,7 @@ class DynamicIslandWidget(QWidget):
 
         # 剪贴板通知展示中（更高优先级）：仅记录，不改尺寸，
         # 等剪贴板通知收回后经 _collapse 自然露出蓝牙尺寸
-        # （验证码通知优先级最高，同样只记录不抢占）
-        if (self._clipboard_event is not None or self._code_event is not None
-                or self._transfer_event is not None):
+        if self._clipboard_event is not None:
             self._restart_bt_hide_timer()
             self.update()
             return
@@ -954,178 +599,6 @@ class DynamicIslandWidget(QWidget):
             self._bt_hide_timer.stop()
         self._dismiss_bluetooth_event()
 
-    # --- Mora 语音助手状态形态（聆听中/思考中/朗读中） ---
-    def set_mora_state(self, info):
-        """Mora 状态变化；info {"state": "listening|thinking|speaking"|None, "name": str}
-
-        state=None 收回。剪贴板/蓝牙瞬时通知展示中仅记录不改尺寸，
-        收回后经 _collapse/_expand 自然露出 Mora 形态。
-        """
-        state = (info or {}).get("state")
-        if state is None:
-            if self._mora_state is None:
-                return
-            self._mora_state = None
-            self._mora_tick.stop()
-            # 被更高优先级瞬时通知压着时不动尺寸
-            if (self._code_event is None and self._clipboard_event is None
-                    and self._bt_event is None
-                    and self._transfer_event is None):
-                if self.underMouse():
-                    self._expand()
-                else:
-                    self._collapse()
-            self.update()
-            return
-        self._mora_state = info
-        if not self._mora_tick.isActive():
-            self._mora_tick.start()
-        # 剪贴板/蓝牙/互传通知展示中：仅记录，不改尺寸
-        if (self._code_event is not None or self._clipboard_event is not None
-                or self._bt_event is not None
-                or self._transfer_event is not None):
-            self.update()
-            return
-        self._state = "hover"
-        self._animate_to(self._mora_state_size, 240)
-        self.update()
-
-    def _on_mora_tick(self):
-        """声波动效帧推进"""
-        if self._mora_state is None:
-            self._mora_tick.stop()
-            return
-        self._mora_wave = (self._mora_wave + 1) % 6
-        self.update()
-
-    def _paint_mora_content(self, painter, rect):
-        """绘制 Mora 状态：左侧圆形衬底 + 声波动效 + 状态标题 + 助手名"""
-        info = self._mora_state or {}
-        state = info.get("state") or "thinking"
-        name = info.get("name") or "Mora"
-        titles = {"listening": "聆听中…", "thinking": "思考中…",
-                  "speaking": "朗读中…"}
-        title = titles.get(state, "思考中…")
-
-        left, top = rect.left(), rect.top()
-        w, h = rect.width(), rect.height()
-        pad = 12
-
-        # 左侧圆形衬底 + 声波动效条（5 根正弦相位错开）
-        icon_d = h - 20
-        cx = left + pad + icon_d / 2
-        cy = top + h / 2
-        circle = QRectF(cx - icon_d / 2, cy - icon_d / 2, icon_d, icon_d)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(255, 255, 255, 28))
-        painter.drawEllipse(circle)
-        painter.setBrush(Qt.NoBrush)
-
-        bars = 5
-        bar_w = 2.0
-        gap = 2.5
-        base_h = icon_d * 0.16
-        total_w = bars * bar_w + (bars - 1) * gap
-        bx = cx - total_w / 2
-        for i in range(bars):
-            phase = (self._mora_wave + i) % 6
-            frac = 0.35 + 0.65 * (1 - abs(phase - 2.5) / 3.0)   # 0.35~1.0
-            bh = base_h * (0.6 + 1.6 * frac)
-            bar = QRectF(bx + i * (bar_w + gap), cy - bh / 2, bar_w, bh)
-            painter.setBrush(QColor(120, 190, 255, 235))
-            painter.drawRoundedRect(bar, bar_w / 2, bar_w / 2)
-        painter.setBrush(Qt.NoBrush)
-
-        # 右侧文字：状态标题（蓝）+ 助手名
-        text_left = left + pad + icon_d + 12
-        text_w = (left + w - pad) - text_left
-        painter.setFont(self._get_font(11, True))
-        painter.setPen(self._col("accent"))
-        painter.drawText(QRectF(text_left, top + h / 2 - 17, text_w, 18),
-                         Qt.AlignLeft | Qt.AlignVCenter, title)
-        painter.setFont(self._get_font(8.5, False))
-        painter.setPen(self._col("text_mid_dim" if self._dimmed else "text_mid"))
-        metrics = self._get_fm(8.5, False)
-        painter.drawText(
-            QRectF(text_left, top + h / 2 + 2, text_w, 14),
-            Qt.AlignLeft | Qt.AlignVCenter,
-            metrics.elidedText(f"{name} · 点击打开对话面板",
-                               Qt.ElideRight, int(text_w)))
-
-    # --- 日历下一条日程临近提醒 ---
-    CAL_TOAST_MS = 5000  # 临近提醒展示 5 秒
-
-    def set_calendar_event(self, info):
-        """下一条日程临近时弹出通知，数秒后自动收回
-
-        info: {"subject", "start", "end", "location", "entry_id", "all_day"}
-        """
-        self._calendar_open_id = info.get("entry_id")
-        self._calendar_event = info
-
-        # 优先级更高的瞬时通知展示中（验证码 / 剪贴板 / 蓝牙）：仅记录不改尺寸，
-        # 等其收回后经 _collapse/_expand 自然露出日历形态
-        if (self._code_event is not None or self._clipboard_event is not None
-                or self._bt_event is not None
-                or self._transfer_event is not None):
-            self._restart_cal_hide_timer()
-            self.update()
-            return
-
-        # 打断当前尺寸动画，展开到通知尺寸（灵动岛标志性形变）
-        self._state = "hover"
-        self._animate_to(self._calendar_notify_size, 320)
-
-        # 图标从 0.35 倍回弹放大
-        self._cal_pop_anim.stop()
-        self._cal_pop_anim.setStartValue(0.35)
-        self._cal_pop_anim.setEndValue(1.0)
-        self._cal_pop_anim.start()
-
-        # 连续事件以最后一次为准重新计时
-        self._restart_cal_hide_timer()
-        self.update()
-
-    def _restart_cal_hide_timer(self):
-        """复用日历隐藏定时器（避免每次通知创建新 QTimer 导致泄漏）"""
-        if self._cal_hide_timer is None:
-            self._cal_hide_timer = QTimer(self)
-            self._cal_hide_timer.setSingleShot(True)
-            self._cal_hide_timer.timeout.connect(self._dismiss_calendar_event)
-        else:
-            self._cal_hide_timer.stop()
-        self._cal_hide_timer.start(self.CAL_TOAST_MS)
-
-    def _dismiss_calendar_event(self):
-        """通知展示结束，回到正常形态"""
-        if self._calendar_event is None:
-            return
-        self._calendar_event = None
-        self._calendar_open_id = None
-        self._cal_hide_timer = None
-        if self.underMouse():
-            self._expand()
-        else:
-            self._collapse()
-        self.update()
-
-    def is_calendar_notifying(self):
-        """日历通知是否正在展示（点击时打开 Outlook 约会）
-
-        只在日历通知真正可见（更高优先级的剪贴板 / 蓝牙均未展示）时返回 True。
-        """
-        return (self._calendar_event is not None
-                and self._clipboard_event is None
-                and self._bt_event is None
-                and self._code_event is None
-                and self._transfer_event is None)
-
-    def dismiss_calendar_event(self):
-        """立即收回日历通知（如点击打开 Outlook 后）"""
-        if self._cal_hide_timer is not None:
-            self._cal_hide_timer.stop()
-        self._dismiss_calendar_event()
-
     # --- 待办到点提醒 ---
     TODO_TOAST_MS = 6000  # 到点提醒展示 6 秒
 
@@ -1136,12 +609,10 @@ class DynamicIslandWidget(QWidget):
         """
         self._todo_event = info
 
-        # 优先级更高的瞬时通知展示中（验证码 / 互传 / 剪贴板 / 蓝牙 / 日历）：
+        # 优先级更高的瞬时通知展示中（剪贴板 / 蓝牙）：
         # 仅记录不改尺寸，等其收回后经 _collapse/_expand 自然露出待办形态
-        if (self._code_event is not None or self._transfer_event is not None
-                or self._clipboard_event is not None
-                or self._bt_event is not None
-                or self._calendar_event is not None):
+        if (self._clipboard_event is not None
+                or self._bt_event is not None):
             self._restart_todo_hide_timer()
             self.update()
             return
@@ -1188,126 +659,14 @@ class DynamicIslandWidget(QWidget):
         只在更高优先级的通知均未展示时返回 True。
         """
         return (self._todo_event is not None
-                and self._code_event is None
-                and self._transfer_event is None
                 and self._clipboard_event is None
-                and self._bt_event is None
-                and self._calendar_event is None)
+                and self._bt_event is None)
 
     def dismiss_todo_event(self):
         """立即收回待办提醒（如点击打开待办页后）"""
         if self._todo_hide_timer is not None:
             self._todo_hide_timer.stop()
         self._dismiss_todo_event()
-
-    # --- Teams/微信通话状态 ---
-    CALL_END_TOAST_MS = 3200  # 挂断后"通话结束"展示时长
-
-    def set_call_info(self, info):
-        """通话开始/结束（检测与计时在后端），岛负责形变与展示
-
-        info 开始: {active:True, app, app_name, started_at}
-        info 结束: {active:False, app, app_name, started_at, ended_at, elapsed}
-        """
-        active = bool(info and info.get("active"))
-        was_active = bool(self._call_info and self._call_info.get("active"))
-        transient = (self._code_event is not None
-                     or self._clipboard_event is not None
-                     or self._bt_event is not None
-                     or self._calendar_event is not None
-                     or self._transfer_event is not None)
-
-        if active:
-            self._call_info = info
-            if self._call_end_timer is not None:
-                self._call_end_timer.stop()
-                self._call_end_timer = None
-            if not self._call_tick_timer.isActive():
-                self._call_tick_timer.start()
-
-            if transient:
-                # 更高优先级瞬时通知展示中：仅记录，收回后自然露出通话形态
-                self.update()
-                return
-            if not was_active:
-                # 灵动岛标志性形变：弹出到展开态，2.2s 后自动收起到计时形态
-                self._state = "hover"
-                self._animate_to(self._call_hover_size, 320)
-                self._call_pop_anim.stop()
-                self._call_pop_anim.setStartValue(0.35)
-                self._call_pop_anim.setEndValue(1.0)
-                self._call_pop_anim.start()
-                QTimer.singleShot(2200, self._auto_collapse)
-            self.update()
-            return
-
-        # --- 通话结束：短暂展示"通话结束 + 时长"后收回 ---
-        if self._call_info is None:
-            return
-        if not info.get("app_name"):
-            info["app_name"] = self._call_info.get("app_name")
-        self._call_info = info
-        if self._call_tick_timer.isActive():
-            self._call_tick_timer.stop()
-
-        # 结束提示计时独立于当前是否被瞬时通知遮挡
-        if self._call_end_timer is None:
-            self._call_end_timer = QTimer(self)
-            self._call_end_timer.setSingleShot(True)
-            self._call_end_timer.timeout.connect(self._dismiss_call_event)
-        else:
-            self._call_end_timer.stop()
-        self._call_end_timer.start(self.CALL_END_TOAST_MS)
-
-        if not transient:
-            # 从展开态收落到通话尺寸（收起态已是该尺寸时无视觉跳变）
-            self._state = "collapsed"
-            self._animate_to(self._call_active_size, 240)
-        self.update()
-
-    def _dismiss_call_event(self):
-        """结束提示展示完毕，回到正常形态"""
-        if self._call_info is None:
-            return
-        self._call_info = None
-        self._call_end_timer = None
-        if self._call_tick_timer.isActive():
-            self._call_tick_timer.stop()
-        if self.underMouse():
-            self._expand()
-        else:
-            self._collapse()
-        self.update()
-
-    def is_call_active(self):
-        """通话是否正在进行（不含挂断后的结束提示）"""
-        return bool(self._call_info and self._call_info.get("active"))
-
-    def clear_call_state(self):
-        """清除通话状态（通知关闭时调用）"""
-        self._call_info = None
-        self._call_end_timer = None
-        if self._call_tick_timer.isActive():
-            self._call_tick_timer.stop()
-        self.update()
-
-    @staticmethod
-    def _fmt_elapsed(seconds):
-        """秒 -> mm:ss（满 1 小时用 h:mm:ss）"""
-        seconds = max(0, int(seconds))
-        h, rem = divmod(seconds, 3600)
-        m, s = divmod(rem, 60)
-        if h:
-            return f"{h}:{m:02d}:{s:02d}"
-        return f"{m:02d}:{s:02d}"
-
-    def _call_elapsed(self):
-        """当前通话已进行秒数（结束提示里用后端给出的最终 elapsed）"""
-        info = self._call_info or {}
-        if not info.get("active"):
-            return int(info.get("elapsed") or 0)
-        import time as _time
-        return max(0, int(_time.time() - float(info.get("started_at") or 0)))
 
     # --- 剪贴板复制通知 ---
     CLIP_TOAST_MS = 2600  # 普通内容展示时长
@@ -1325,10 +684,8 @@ class DynamicIslandWidget(QWidget):
             info["pixmap"] = QPixmap.fromImage(info["image"])
         self._clipboard_event = info
 
-        if (not repeated and self._code_event is None
-                and self._transfer_event is None):
+        if not repeated:
             # 打断当前尺寸动画，轻弹到通知尺寸（灵动岛标志性形变）
-            # （验证码/互传通知优先级最高，展示期间不改尺寸）
             self._state = "hover"
             self._animate_to(self._clipboard_notify_size, 260)
 
@@ -1374,106 +731,11 @@ class DynamicIslandWidget(QWidget):
             self._collapse()
         self.update()
 
-    # --- 验证码通知（点击复制） ---
-    CODE_TOAST_MS = 6000  # 验证码展示时长（留足输入时间）
-    CODE_COPIED_MS = 1400  # "已复制"反馈停留时长
-
-    def set_code_event(self, info):
-        """弹出验证码通知：来源 + 验证码，点击整块复制
-
-        info: {"code": "832941", "source": "QQ邮箱"}
-        """
-        repeated = self._code_event is not None
-        self._code_event = info
-        self._code_copied = False
-        if not repeated:
-            self._state = "hover"
-            self._animate_to(self._code_notify_size, 260)
-        self._restart_code_hide_timer(self.CODE_TOAST_MS)
-        self.update()
-
-    def _restart_code_hide_timer(self, ms):
-        if self._code_hide_timer is None:
-            self._code_hide_timer = QTimer(self)
-            self._code_hide_timer.setSingleShot(True)
-            self._code_hide_timer.timeout.connect(self._dismiss_code_event)
-        else:
-            self._code_hide_timer.stop()
-        self._code_hide_timer.start(ms)
-
-    def _dismiss_code_event(self):
-        if self._code_event is None:
-            return
-        self._code_event = None
-        self._code_copied = False
-        self._code_hide_timer = None
-        if self.underMouse():
-            self._expand()
-        else:
-            self._collapse()
-        self.update()
-
-    def dismiss_code_event(self):
-        """立即收回验证码通知"""
-        if self._code_hide_timer is not None:
-            self._code_hide_timer.stop()
-        self._dismiss_code_event()
-
-    def mark_code_copied(self):
-        """复制成功后切换为"已复制"反馈，并缩短停留时间"""
-        if self._code_event is None:
-            return
-        self._code_copied = True
-        self._restart_code_hide_timer(self.CODE_COPIED_MS)
-        self.update()
-
-    def is_code_notifying(self):
-        """验证码通知是否正在展示"""
-        return self._code_event is not None
-
-    # --- 手机互传完成提示（点击打开接收目录） ---
-    TRANSFER_TOAST_MS = 5200
-
-    def set_transfer_event(self, info):
-        """手机传完文件时轻弹提示；info: {"name","size","count","dir"}"""
-        if not info:
-            return
-        self._transfer_event = info
-        if self._code_event is None:
-            self._state = "hover"
-            self._animate_to(self._transfer_notify_size, 260)
-        self._restart_transfer_hide_timer(self.TRANSFER_TOAST_MS)
-        self.update()
-
-    def _restart_transfer_hide_timer(self, ms):
-        if self._transfer_hide_timer is None:
-            self._transfer_hide_timer = QTimer(self)
-            self._transfer_hide_timer.setSingleShot(True)
-            self._transfer_hide_timer.timeout.connect(self._dismiss_transfer_event)
-        else:
-            self._transfer_hide_timer.stop()
-        self._transfer_hide_timer.start(ms)
-
-    def _dismiss_transfer_event(self):
-        if self._transfer_event is None:
-            return
-        self._transfer_event = None
-        self._transfer_hide_timer = None
-        if self.underMouse():
-            self._expand()
-        else:
-            self._collapse()
-        self.update()
-
-    def is_transfer_notifying(self):
-        """互传完成提示是否正在展示"""
-        return self._transfer_event is not None
-
     # --- 硬件高负载告警 ---
     def set_hw_alert(self, active, stats):
         """高负载开始/结束（阈值+迟滞在后端），岛负责形变与通知互斥
 
-        验证码/剪贴板/蓝牙瞬时通知展示中只记录不改尺寸，通知收回时经
+        剪贴板/蓝牙/待办瞬时通知展示中只记录不改尺寸，通知收回时经
         _collapse/_expand 自然露出（或离开）硬件形态。
         """
         old = self._hw_alert
@@ -1483,12 +745,9 @@ class DynamicIslandWidget(QWidget):
         if active == old:
             self.update()
             return
-        if (self._code_event is not None
-                or self._clipboard_event is not None
+        if (self._clipboard_event is not None
                 or self._bt_event is not None
-                or self._calendar_event is not None
-                or self._call_info is not None
-                or self._transfer_event is not None):
+                or self._todo_event is not None):
             self.update()
             return
 
@@ -1628,29 +887,15 @@ class DynamicIslandWidget(QWidget):
         # （_paint_control_buttons 绘制音乐按钮时会重新填充）
         self._control_zones = {}
 
-        # 内容（优先级：验证码 > 互传完成 > 剪贴板 > 蓝牙通知 > 日历通知 > 待办提醒 > 通话 > Mora > 硬件告警 > 游戏帧率 > 下载 > 音乐 > 默认）
-        if self._code_event is not None:
-            self._paint_code_content(painter, rect)
-        elif self._transfer_event is not None:
-            self._paint_transfer_content(painter, rect)
-        elif self._clipboard_event is not None:
+        # 内容（优先级：剪贴板 > 蓝牙通知 > 待办提醒 > 硬件告警 > 音乐 > 默认）
+        if self._clipboard_event is not None:
             self._paint_clipboard_content(painter, rect)
         elif self._bt_event is not None:
             self._paint_bt_content(painter, rect)
-        elif self._calendar_event is not None:
-            self._paint_calendar_content(painter, rect)
         elif self._todo_event is not None:
             self._paint_todo_content(painter, rect)
-        elif self._call_info is not None:
-            self._paint_call_content(painter, rect)
-        elif self._mora_state is not None:
-            self._paint_mora_content(painter, rect)
         elif self._hw_alert:
             self._paint_hw_content(painter, rect)
-        elif self._game_fps_visible():
-            self._paint_game_fps_content(painter, rect)
-        elif self._download_visible():
-            self._paint_download_content(painter, rect)
         elif self._music_info and self._music_info.get("title"):
             # 视频形态与音乐互斥，由 media_type 决定
             if self._music_info.get("media_type") == "video":
@@ -1738,121 +983,6 @@ class DynamicIslandWidget(QWidget):
             Qt.AlignLeft | Qt.AlignVCenter,
             metrics.elidedText(name, Qt.ElideRight, int(text_w)))
 
-    # --- 日历临近提醒绘制 ---
-    def _paint_calendar_content(self, painter, rect):
-        """绘制日历通知：圆形日历图标 + 标题 + 时间/地点 + 右侧"›"打开提示"""
-        from datetime import datetime, timedelta
-        info = self._calendar_event or {}
-        subject = info.get("subject") or "(无标题)"
-        location = info.get("location") or ""
-        start = info.get("start")
-        end = info.get("end")
-        all_day = bool(info.get("all_day"))
-
-        left, top = rect.left(), rect.top()
-        w, h = rect.width(), rect.height()
-        pad = 12
-
-        # 左侧圆形衬底 + 日历图标（图标带弹出缩放）
-        icon_d = h - 20
-        cx = left + pad + icon_d / 2
-        cy = top + h / 2
-        circle = QRectF(cx - icon_d / 2, cy - icon_d / 2, icon_d, icon_d)
-
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(255, 255, 255, 30))
-        painter.drawEllipse(circle)
-        painter.setBrush(Qt.NoBrush)
-
-        side = icon_d * 0.5 * max(0.0, self._cal_icon_scale)
-        if side > 1:
-            pm = self._get_icon_pixmap("日历", side)
-            if pm is not None:
-                painter.drawPixmap(QRectF(cx - side / 2, cy - side / 2,
-                                          side, side), pm, QRectF(pm.rect()))
-
-        # 右侧"›"打开提示（点击通知任意位置可在 Outlook 中打开该约会）
-        hint_x = left + w - pad
-        hint_font = painter.font()
-        hint_font.setPointSize(14)
-        hint_font.setBold(True)
-        painter.setFont(hint_font)
-        painter.setPen(QColor(255, 255, 255, 140 if not self._dimmed else 90))
-        painter.drawText(QRectF(hint_x - 16, top, 16, h),
-                         Qt.AlignRight | Qt.AlignVCenter, "›")
-
-        # 文字区
-        text_left = left + pad + icon_d + 12
-        text_right = hint_x - 18
-        text_w = text_right - text_left
-
-        # 时间文案
-        now = datetime.now()
-        if start is not None and end is not None:
-            if all_day:
-                if start.date() == now.date():
-                    time_text = "今天全天"
-                elif start.date() == (now + timedelta(days=1)).date():
-                    time_text = "明天全天"
-                else:
-                    time_text = start.strftime("%m-%d") + " 全天"
-            elif end < now:
-                time_text = "已结束"
-            elif start <= now <= end:
-                time_text = "进行中"
-            else:
-                secs = (start - now).total_seconds()
-                mins = int(secs // 60)
-                if mins < 1:
-                    time_text = "即将开始"
-                elif mins < 60:
-                    time_text = f"{mins} 分钟后"
-                else:
-                    hours = mins // 60
-                    if hours < 24:
-                        mins_remain = mins % 60
-                        time_text = (f"{hours} 小时后"
-                                     if mins_remain == 0
-                                     else f"{hours} 小时 {mins_remain} 分后")
-                    else:
-                        time_text = start.strftime("%m-%d %H:%M")
-        else:
-            time_text = ""
-
-        # 标题
-        has_sub = bool(time_text or location)
-        title_font = painter.font()
-        title_font.setPointSize(11)
-        title_font.setBold(True)
-        painter.setFont(title_font)
-        painter.setPen(QColor(255, 255, 255, 235 if not self._dimmed else 140))
-        metrics = QFontMetrics(title_font)
-        if has_sub:
-            painter.drawText(QRectF(text_left, top + h / 2 - 17, text_w, 18),
-                             Qt.AlignLeft | Qt.AlignVCenter,
-                             metrics.elidedText(subject, Qt.ElideRight,
-                                                int(text_w)))
-        else:
-            painter.drawText(QRectF(text_left, top, text_w, h),
-                             Qt.AlignLeft | Qt.AlignVCenter,
-                             metrics.elidedText(subject, Qt.ElideRight,
-                                                int(text_w)))
-
-        # 副标题：时间 · 地点
-        if has_sub:
-            sub_font = painter.font()
-            sub_font.setPointSize(8.5)
-            sub_font.setBold(False)
-            painter.setFont(sub_font)
-            painter.setPen(QColor(255, 255, 255, 165 if not self._dimmed else 100))
-            sub_metrics = QFontMetrics(sub_font)
-            sub_text = time_text
-            if location:
-                sub_text = (sub_text + " · " + location) if sub_text else location
-            painter.drawText(
-                QRectF(text_left, top + h / 2 + 2, text_w, 14),
-                Qt.AlignLeft | Qt.AlignVCenter,
-                sub_metrics.elidedText(sub_text, Qt.ElideRight, int(text_w)))
 
     # --- 待办到点提醒绘制 ---
     def _paint_todo_content(self, painter, rect):
@@ -1931,287 +1061,6 @@ class DynamicIslandWidget(QWidget):
                 Qt.AlignLeft | Qt.AlignVCenter,
                 sub_metrics.elidedText(f"提醒 {time_text}",
                                        Qt.ElideRight, int(text_w)))
-
-    # --- 通话状态绘制 ---
-    def _paint_call_content(self, painter, rect):
-        """绘制 Teams/微信通话：电话图标(+绿点) + App 名/状态 + 通话时长"""
-        info = self._call_info or {}
-        active = bool(info.get("active"))
-        app_name = info.get("app_name") or "语音通话"
-        time_text = self._fmt_elapsed(self._call_elapsed())
-
-        left, top = rect.left(), rect.top()
-        w, h = rect.width(), rect.height()
-        pad = 12
-
-        # 左侧圆形衬底 + 电话图标（挂断后的结束提示里图标半透明）
-        icon_d = h - 14
-        cx = left + pad + icon_d / 2
-        cy = top + h / 2
-        circle = QRectF(cx - icon_d / 2, cy - icon_d / 2, icon_d, icon_d)
-
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(255, 255, 255, 30 if active else 20))
-        painter.drawEllipse(circle)
-        painter.setBrush(Qt.NoBrush)
-
-        side = icon_d * 0.52 * max(0.0, self._call_icon_scale)
-        if side > 1:
-            pm = self._get_icon_pixmap("通话", side)
-            if pm is not None:
-                painter.save()
-                if not active:
-                    painter.setOpacity(0.55)
-                painter.drawPixmap(QRectF(cx - side / 2, cy - side / 2,
-                                          side, side), pm, QRectF(pm.rect()))
-                painter.restore()
-
-        if active:
-            # 图标右下角绿色圆点：麦克风占用中（与系统麦克风指示灯同义）
-            dot_d = 8.5
-            dx = cx + icon_d / 2 - dot_d + 2
-            dy = cy + icon_d / 2 - dot_d + 2
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(10, 10, 12, 235))  # 深色描边圈
-            painter.drawEllipse(QRectF(dx - 1.0, dy - 1.0,
-                                       dot_d + 2.0, dot_d + 2.0))
-            painter.setBrush(QColor(48, 209, 88))
-            painter.drawEllipse(QRectF(dx, dy, dot_d, dot_d))
-            painter.setBrush(Qt.NoBrush)
-
-        text_left = left + pad + icon_d + 10
-        text_right = left + w - pad
-        dim_alpha = 230 if not self._dimmed else 130
-
-        if self._state == "hover":
-            # 右侧大号计时
-            time_w = 88.0
-            timer_font = painter.font()
-            timer_font.setPointSize(15)
-            timer_font.setBold(True)
-            painter.setFont(timer_font)
-            painter.setPen(QColor(48, 209, 88) if active
-                           else QColor(255, 255, 255, dim_alpha))
-            painter.drawText(QRectF(text_right - time_w, top, time_w, h),
-                             Qt.AlignRight | Qt.AlignVCenter, time_text)
-
-            col_w = (text_right - time_w - 10) - text_left
-            title = app_name if active else "通话结束"
-            title_font = painter.font()
-            title_font.setPointSize(11)
-            title_font.setBold(True)
-            painter.setFont(title_font)
-            painter.setPen(QColor(255, 255, 255, dim_alpha) if active
-                           else QColor(255, 128, 128))
-            metrics = QFontMetrics(title_font)
-            painter.drawText(QRectF(text_left, top + h / 2 - 17, col_w, 18),
-                             Qt.AlignLeft | Qt.AlignVCenter,
-                             metrics.elidedText(title, Qt.ElideRight,
-                                                int(col_w)))
-
-            sub_font = painter.font()
-            sub_font.setPointSize(8.5)
-            sub_font.setBold(False)
-            painter.setFont(sub_font)
-            painter.setPen(QColor(255, 255, 255,
-                                  165 if not self._dimmed else 100))
-            sub_text = "麦克风使用中" if active else app_name
-            painter.drawText(QRectF(text_left, top + h / 2 + 2, col_w, 14),
-                             Qt.AlignLeft | Qt.AlignVCenter,
-                             QFontMetrics(sub_font).elidedText(
-                                 sub_text, Qt.ElideRight, int(col_w)))
-        else:
-            # 收起态：标题 + 右侧计时
-            time_w = 64.0
-            timer_font = painter.font()
-            timer_font.setPointSize(12)
-            timer_font.setBold(True)
-            painter.setFont(timer_font)
-            painter.setPen(QColor(48, 209, 88) if active
-                           else QColor(255, 255, 255, dim_alpha))
-            painter.drawText(QRectF(text_right - time_w, top, time_w, h),
-                             Qt.AlignRight | Qt.AlignVCenter, time_text)
-
-            col_w = (text_right - time_w - 8) - text_left
-            title = app_name if active else "通话结束"
-            title_font = painter.font()
-            title_font.setPointSize(10)
-            title_font.setBold(True)
-            painter.setFont(title_font)
-            painter.setPen(QColor(255, 255, 255, dim_alpha) if active
-                           else QColor(255, 128, 128))
-            metrics = QFontMetrics(title_font)
-            painter.drawText(QRectF(text_left, top, col_w, h),
-                             Qt.AlignLeft | Qt.AlignVCenter,
-                             metrics.elidedText(title, Qt.ElideRight,
-                                                int(col_w)))
-
-    # --- 验证码通知绘制 ---
-    def _paint_code_content(self, painter, rect):
-        """绘制验证码通知：锁形图标 + 来源 + 右侧大号验证码（整块可点击复制）"""
-        info = self._code_event or {}
-        source = info.get("source") or "通知"
-        code = info.get("code") or ""
-        copied = self._code_copied
-
-        left, top = rect.left(), rect.top()
-        w, h = rect.width(), rect.height()
-        pad = 12
-
-        # 整块都是"点击复制"热区
-        self._control_zones["copy_code"] = QRect(
-            int(rect.left()), int(rect.top()), int(w), int(h))
-
-        # 左侧圆形衬底 + 锁图标
-        icon_d = h - 20
-        cx = left + pad + icon_d / 2
-        cy = top + h / 2
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(255, 255, 255, 30))
-        painter.drawEllipse(QRectF(cx - icon_d / 2, cy - icon_d / 2,
-                                   icon_d, icon_d))
-        painter.setBrush(Qt.NoBrush)
-
-        side = icon_d * 0.52
-        pm = self._get_icon_pixmap("上锁", side)
-        if pm is not None:
-            painter.drawPixmap(QRectF(cx - side / 2, cy - side / 2,
-                                      side, side), pm, QRectF(pm.rect()))
-
-        # 右侧验证码胶囊
-        code_font = painter.font()
-        code_font.setPointSize(15)
-        code_font.setBold(True)
-        if hasattr(code_font, "setFamilies"):
-            code_font.setFamilies(["Consolas", "Cascadia Mono", "Microsoft YaHei UI"])
-        code_metrics = QFontMetrics(code_font)
-        block_w = max(78.0, float(code_metrics.horizontalAdvance(code)) + 22.0)
-        block_h = 30.0
-        block = QRectF(left + w - pad - block_w, cy - block_h / 2,
-                       block_w, block_h)
-
-        pill = QPainterPath()
-        pill.addRoundedRect(block, 8, 8)
-        if copied:
-            painter.fillPath(pill, QColor(48, 209, 88, 40))
-        else:
-            painter.fillPath(pill, QColor(255, 255, 255, 26))
-
-        painter.setFont(code_font)
-        painter.setPen(QColor(48, 209, 88) if copied
-                       else QColor(255, 214, 102))
-        painter.drawText(block, Qt.AlignCenter, code)
-
-        # 左侧文字：来源 + 操作提示
-        text_left = left + pad + icon_d + 10
-        text_right = block.left() - 10
-        text_w = max(40.0, text_right - text_left)
-
-        title_font = painter.font()
-        title_font.setPointSize(10.5)
-        title_font.setBold(True)
-        painter.setFont(title_font)
-        painter.setPen(QColor(255, 255, 255, 230 if not self._dimmed else 130))
-        painter.drawText(
-            QRectF(text_left, top + h / 2 - 17, text_w, 18),
-            Qt.AlignLeft | Qt.AlignVCenter,
-            QFontMetrics(title_font).elidedText(source, Qt.ElideRight,
-                                                int(text_w)))
-
-        sub_font = painter.font()
-        sub_font.setPointSize(8.5)
-        sub_font.setBold(False)
-        painter.setFont(sub_font)
-        painter.setPen(QColor(48, 209, 88) if copied
-                       else QColor(255, 255, 255, 165 if not self._dimmed else 100))
-        painter.drawText(QRectF(text_left, top + h / 2 + 2, text_w, 14),
-                         Qt.AlignLeft | Qt.AlignVCenter,
-                         "已复制 ✓" if copied else "验证码 · 点击复制")
-
-    # --- 手机互传完成提示绘制 ---
-    @staticmethod
-    def _fmt_size(num):
-        try:
-            num = float(num)
-        except (TypeError, ValueError):
-            return "--"
-        for unit in ("B", "KB", "MB", "GB"):
-            if num < 1024 or unit == "GB":
-                return f"{num:.1f} {unit}" if unit != "B" else f"{int(num)} B"
-            num /= 1024.0
-        return f"{num:.1f} GB"
-
-    def _paint_transfer_content(self, painter, rect):
-        """绘制互传完成提示：下载图标 + 文件名 + 右侧「打开」按钮"""
-        info = self._transfer_event or {}
-        name = info.get("name") or "文件"
-        count = int(info.get("count") or 1)
-        size = info.get("size") or 0
-        action = info.get("action") or "打开"
-
-        left, top = rect.left(), rect.top()
-        w, h = rect.width(), rect.height()
-        pad = 12
-
-        self._control_zones["open_transfer"] = QRect(
-            int(rect.left()), int(rect.top()), int(w), int(h))
-
-        icon_d = h - 20
-        cx = left + pad + icon_d / 2
-        cy = top + h / 2
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(255, 255, 255, 30))
-        painter.drawEllipse(QRectF(cx - icon_d / 2, cy - icon_d / 2,
-                                   icon_d, icon_d))
-        painter.setBrush(Qt.NoBrush)
-
-        side = icon_d * 0.52
-        pm = self._get_icon_pixmap("下载", side)
-        if pm is not None:
-            painter.drawPixmap(QRectF(cx - side / 2, cy - side / 2,
-                                      side, side), pm, QRectF(pm.rect()))
-
-        # 右侧「打开」胶囊
-        btn_font = painter.font()
-        btn_font.setPointSize(9.5)
-        btn_font.setBold(True)
-        btn_metrics = QFontMetrics(btn_font)
-        block_w = float(btn_metrics.horizontalAdvance(action)) + 26.0
-        block = QRectF(left + w - pad - block_w, cy - 14, block_w, 28)
-        pill = QPainterPath()
-        pill.addRoundedRect(block, 8, 8)
-        painter.fillPath(pill, QColor(76, 154, 255, 40))
-        painter.setFont(btn_font)
-        painter.setPen(QColor(76, 154, 255))
-        painter.drawText(block, Qt.AlignCenter, action)
-
-        # 左侧文字：标题 + 文件信息
-        text_left = left + pad + icon_d + 10
-        text_w = max(40.0, block.left() - 10 - text_left)
-        title_font = painter.font()
-        title_font.setPointSize(10.5)
-        title_font.setBold(True)
-        painter.setFont(title_font)
-        painter.setPen(QColor(255, 255, 255, 230 if not self._dimmed else 130))
-        painter.drawText(
-            QRectF(text_left, top + h / 2 - 17, text_w, 18),
-            Qt.AlignLeft | Qt.AlignVCenter,
-            QFontMetrics(title_font).elidedText(
-                info.get("title") or
-                (f"手机互传 · {count} 个文件" if count > 1 else "手机互传"),
-                Qt.ElideRight, int(text_w)))
-
-        sub_font = painter.font()
-        sub_font.setPointSize(8.5)
-        sub_font.setBold(False)
-        painter.setFont(sub_font)
-        painter.setPen(QColor(255, 255, 255, 165 if not self._dimmed else 100))
-        painter.drawText(
-            QRectF(text_left, top + h / 2 + 2, text_w, 14),
-            Qt.AlignLeft | Qt.AlignVCenter,
-            QFontMetrics(sub_font).elidedText(
-                info.get("subtitle") or f"{name} · {self._fmt_size(size)}",
-                Qt.ElideMiddle, int(text_w)))
 
     # --- 剪贴板复制通知绘制 ---
     def _paint_clipboard_content(self, painter, rect):
@@ -2305,16 +1154,6 @@ class DynamicIslandWidget(QWidget):
                          Qt.AlignLeft | Qt.AlignVCenter,
                          metrics.elidedText(preview, elide, int(text_w)))
 
-    # --- 下载内容绘制 ---
-    @staticmethod
-    def _fmt_bytes(n):
-        n = float(n or 0)
-        if n < 1024:
-            return f"{int(n)} B"
-        for unit in ("KB", "MB", "GB"):
-            n /= 1024
-            if n < 1024 or unit == "GB":
-                return f"{n:.1f} {unit}"
 
     @staticmethod
     def _fmt_speed(bps):
@@ -2326,187 +1165,6 @@ class DynamicIslandWidget(QWidget):
             if bps < 1024 or unit == "GB/s":
                 return f"{bps:.1f} {unit}"
 
-    def _paint_download_content(self, painter, rect):
-        """绘制下载进度内容（收起：环形进度环绕图标；悬停：进度条）"""
-        info = self._download_info or {}
-        left, top = rect.left(), rect.top()
-        w, h = rect.width(), rect.height()
-        pad = 10
-        state = info.get("state", "idle")
-        completed = state == "completed"
-        paused = state == "paused"
-
-        received = float(info.get("received") or 0)
-        total = float(info.get("total") or 0)
-        speed = float(info.get("speed") or 0)
-        filename = info.get("filename") or (
-            "下载完成" if completed else ("已暂停" if paused else "下载中"))
-
-        progress = (received / total) if total > 0 else None
-        if completed:
-            progress = 1.0
-        indeterminate = (not completed) and progress is None
-
-        # 左侧圆形图标 + 环形进度
-        icon_size = (h - 12) if self._state == "hover" else (h - 10)
-        cx = left + pad + icon_size / 2
-        cy = top + h / 2
-        circle = QRectF(cx - icon_size / 2, cy - icon_size / 2, icon_size, icon_size)
-
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(255, 255, 255, 26))
-        painter.drawEllipse(circle)
-        painter.setBrush(Qt.NoBrush)
-
-        if progress is not None and progress > 0:
-            ring_rect = circle.adjusted(2.5, 2.5, -2.5, -2.5)
-            pen = QPen(QColor(48, 209, 88) if completed else QColor(255, 255, 255, 225))
-            pen.setWidthF(2.6)
-            pen.setCapStyle(Qt.RoundCap)
-            painter.setPen(pen)
-            # 从 12 点方向顺时针绘制进度弧
-            painter.drawArc(ring_rect, 90 * 16, -int(360 * 16 * min(progress, 1.0)))
-
-        if completed:
-            painter.setPen(QColor(48, 209, 88))
-            f = painter.font()
-            f.setPointSize(max(9, int(icon_size * 0.36)))
-            f.setBold(True)
-            painter.setFont(f)
-            painter.drawText(circle, Qt.AlignCenter, "✓")
-        elif indeterminate and self._state != "hover":
-            # 收起态 + 未知总大小：在圆内播放 进度条*.svg 五帧动画
-            # 预渲染 QPixmap，避免每帧 QSvgRenderer.render 软件光栅化
-            frame_names = ("进度条", "进度条-02", "进度条-03",
-                           "进度条-04", "进度条-05")
-            inner = circle.adjusted(5, 5, -5, -5)
-            frame_name = frame_names[self._dl_frame]
-            pm_frame = self._get_icon_pixmap(
-                frame_name, min(inner.width(), inner.height()))
-            if pm_frame is not None:
-                painter.drawPixmap(inner, pm_frame, QRectF(pm_frame.rect()))
-        else:
-            side = icon_size * 0.46
-            pm_dl = self._get_icon_pixmap("下载", side) if side > 1 else None
-            if pm_dl is not None:
-                painter.drawPixmap(QRectF(cx - side / 2, cy - side / 2, side, side),
-                                   pm_dl, QRectF(pm_dl.rect()))
-            else:
-                painter.setPen(QColor(255, 255, 255, 220))
-                f = painter.font()
-                f.setPointSize(max(9, int(icon_size * 0.4)))
-                painter.setFont(f)
-                painter.drawText(circle, Qt.AlignCenter, "↓")
-
-        text_left = left + pad + icon_size + 10
-
-        if self._state == "hover":
-            right_w = 128
-            right_x = left + w - pad - right_w
-            col_w = (right_x - 14) - text_left
-
-            # 文件名
-            title_font = painter.font()
-            title_font.setPointSize(10)
-            title_font.setBold(True)
-            painter.setFont(title_font)
-            painter.setPen(QColor(255, 255, 255, 230 if not self._dimmed else 130))
-            metrics = QFontMetrics(title_font)
-            painter.drawText(QRectF(text_left, top + 6, col_w, 16),
-                             Qt.AlignLeft | Qt.AlignVCenter,
-                             metrics.elidedText(filename, Qt.ElideRight, int(col_w)))
-
-            # 进度条
-            bar_h = 5.0
-            bar_rect = QRectF(text_left, top + h - 13, col_w, bar_h)
-            bar_path = QPainterPath()
-            bar_path.addRoundedRect(bar_rect, bar_h / 2, bar_h / 2)
-            painter.fillPath(bar_path, QColor(255, 255, 255, 38))
-            if progress is not None and progress > 0:
-                fill_w = max(bar_rect.width() * min(progress, 1.0), bar_h)
-                fill_path = QPainterPath()
-                fill_path.addRoundedRect(
-                    QRectF(bar_rect.left(), bar_rect.top(), fill_w, bar_h),
-                    bar_h / 2, bar_h / 2)
-                painter.fillPath(fill_path,
-                                 QColor(48, 209, 88) if completed
-                                 else QColor(255, 255, 255, 235))
-            elif indeterminate:
-                # 未知总大小：圆点在轨道内 左→中→右 循环
-                # （对应 进度条-02/03/04 帧，01/05 帧只有空轨道）
-                frac = {1: 0.16, 2: 0.5, 3: 0.84}.get(self._dl_frame)
-                if frac is not None:
-                    d = bar_h
-                    x = bar_rect.left() + (bar_rect.width() - d) * frac
-                    painter.setPen(Qt.NoPen)
-                    painter.setBrush(QColor(255, 255, 255, 235))
-                    painter.drawEllipse(QRectF(x, bar_rect.top(), d, d))
-                    painter.setBrush(Qt.NoBrush)
-
-            # 右侧：速度 + 已下载/总大小
-            speed_font = painter.font()
-            speed_font.setPointSize(10)
-            speed_font.setBold(True)
-            painter.setFont(speed_font)
-            if completed:
-                painter.setPen(QColor(48, 209, 88, 255))
-                speed_text = "已完成"
-            elif paused:
-                painter.setPen(QColor(255, 199, 88, 235))
-                speed_text = "已暂停"
-            else:
-                painter.setPen(QColor(255, 255, 255, 235 if not self._dimmed else 130))
-                # 预分配文件（迅雷eMule/网盘）大小不变测不出速度，显示状态而非 0
-                speed_text = self._fmt_speed(speed) if speed >= 1 else "下载中"
-            painter.drawText(QRectF(right_x, top + 6, right_w, 16),
-                             Qt.AlignRight | Qt.AlignVCenter, speed_text)
-
-            size_font = painter.font()
-            size_font.setPointSize(7.5)
-            size_font.setBold(False)
-            painter.setFont(size_font)
-            painter.setPen(QColor(255, 255, 255, 150 if not self._dimmed else 90))
-            if total > 0:
-                size_text = (f"{self._fmt_bytes(received)} / {self._fmt_bytes(total)}"
-                             f" · {int(round(min(progress, 1.0) * 100))}%")
-            else:
-                size_text = f"已下载 {self._fmt_bytes(received)}"
-            count = info.get("count") or 0
-            if count > 1 and not completed:
-                size_text += f" · 共{count}个"
-            painter.drawText(QRectF(right_x, top + h - 22, right_w, 14),
-                             Qt.AlignRight | Qt.AlignVCenter, size_text)
-        else:
-            # 收起态：文件名 + 右侧速度
-            text_right = left + w - pad
-            speed_w = 72
-            col_w = (text_right - speed_w - 8) - text_left
-
-            title_font = painter.font()
-            title_font.setPointSize(10)
-            title_font.setBold(True)
-            painter.setFont(title_font)
-            painter.setPen(QColor(255, 255, 255, 230 if not self._dimmed else 130))
-            metrics = QFontMetrics(title_font)
-            painter.drawText(QRectF(text_left, top, col_w, h),
-                             Qt.AlignLeft | Qt.AlignVCenter,
-                             metrics.elidedText(filename, Qt.ElideRight, int(col_w)))
-
-            speed_font = painter.font()
-            speed_font.setPointSize(8)
-            speed_font.setBold(False)
-            painter.setFont(speed_font)
-            if completed:
-                painter.setPen(QColor(48, 209, 88, 235))
-                speed_text = "已完成"
-            elif paused:
-                painter.setPen(QColor(255, 199, 88, 220))
-                speed_text = "已暂停"
-            else:
-                painter.setPen(QColor(255, 255, 255, 170 if not self._dimmed else 110))
-                speed_text = self._fmt_speed(speed) if speed >= 1 else "下载中"
-            painter.drawText(QRectF(text_right - speed_w, top, speed_w, h),
-                             Qt.AlignRight | Qt.AlignVCenter, speed_text)
 
     def _paint_music_content(self, painter, rect):
         """绘制音乐信息内容"""
@@ -2667,15 +1325,6 @@ class DynamicIslandWidget(QWidget):
         btn_gap = 6 if show_controls else 0
         text_width -= (btn_w * 3 + btn_gap * 2 + 8) if show_controls else 0
 
-        # 标题
-        title_font = painter.font()
-        title_font.setPointSize(10)
-        title_font.setBold(True)
-        painter.setFont(title_font)
-        painter.setPen(QColor(255, 255, 255, 230 if not self._dimmed else 130))
-        title_metrics = QFontMetrics(title_font)
-        elided_title = title_metrics.elidedText(title, Qt.ElideRight, int(text_width))
-
         # 第二行文字：平台名 + UP主/频道
         second_line_parts = []
         if platform:
@@ -2685,12 +1334,24 @@ class DynamicIslandWidget(QWidget):
         second_line = "  ".join(second_line_parts)
 
         has_second = bool(second_line)
+        has_progress = duration_ms > 0
 
-        title_rect = QRectF(
-            text_left,
-            top + (h - 18) / 2 - (10 if has_second else -8),
-            text_width, 18
-        )
+        # 标题：从文字区顶部开始排；底部给进度条/时间单独留一行，
+        # 避免时间文字压住第二行文字（之前两者重叠）
+        title_font = painter.font()
+        title_font.setPointSize(10)
+        title_font.setBold(True)
+        painter.setFont(title_font)
+        painter.setPen(QColor(255, 255, 255, 230 if not self._dimmed else 130))
+        title_metrics = QFontMetrics(title_font)
+        elided_title = title_metrics.elidedText(title, Qt.ElideRight, int(text_width))
+
+        if has_second:
+            title_top = top + 5
+        else:
+            text_bottom = rect.bottom() - (18 if has_progress else pad / 2)
+            title_top = top + max(0.0, (text_bottom - top - 18) / 2)
+        title_rect = QRectF(text_left, title_top, text_width, 18)
         painter.drawText(title_rect, Qt.AlignLeft | Qt.AlignVCenter, elided_title)
 
         # 第二行（平台 + UP主）
@@ -2703,20 +1364,27 @@ class DynamicIslandWidget(QWidget):
             painter.setPen(QColor(255, 255, 255, 150 if not self._dimmed else 90))
             second_metrics = QFontMetrics(second_font)
             elided_second = second_metrics.elidedText(second_line, Qt.ElideRight, int(text_width))
-            second_rect = QRectF(text_left, title_rect.bottom() - 2, text_width, 14)
+            second_rect = QRectF(text_left, title_rect.bottom() - 1, text_width, 13)
             painter.drawText(second_rect, Qt.AlignLeft | Qt.AlignVCenter, elided_second)
 
         # 控制按钮（hover 时显示，与音乐共用）
         if show_controls:
             self._paint_control_buttons(painter, rect, btn_w, btn_gap, playing)
 
-        # 进度条：hover 且有 duration 时显示（在文字与按钮之间的区域底部）
+        # 进度条：有 duration 时显示在底部预留行；时间文字与进度条同一行，
+        # 进度条占左侧、时间右对齐，避免额外占一行压住标题/UP主文字
         if show_controls and progress_frac > 0:
             bar_h = 3.0
-            bar_y = rect.bottom() - pad / 2 - bar_h
+            bar_y = rect.bottom() - 5 - bar_h
             bar_left = text_left
             bar_right = rect.right() - pad - (btn_w * 3 + btn_gap * 2 + 8)
-            bar_total_w = bar_right - bar_left
+
+            # 先量时间文字宽度，再给进度条让出空间
+            time_font = painter.font()
+            time_font.setPointSize(7)
+            time_text = f"{self._fmt_media_time(position_ms)} / {self._fmt_media_time(duration_ms)}"
+            time_w = QFontMetrics(time_font).horizontalAdvance(time_text) + 2
+            bar_total_w = max(0.0, bar_right - bar_left - time_w - 8)
             if bar_total_w > 40:
                 # 背景
                 painter.setPen(Qt.NoPen)
@@ -2731,15 +1399,11 @@ class DynamicIslandWidget(QWidget):
                     QRectF(bar_left, bar_y, bar_total_w * progress_frac, bar_h),
                     bar_h / 2, bar_h / 2)
                 painter.fillPath(fill_path, QColor(255, 255, 255, 220))
-                # 时间（右下角，很小）
-                time_font = painter.font()
-                time_font.setPointSize(7)
+                # 时间（进度条右侧，同一行垂直居中）
                 painter.setFont(time_font)
                 painter.setPen(QColor(255, 255, 255, 120 if not self._dimmed else 70))
-                time_text = f"{self._fmt_media_time(position_ms)} / {self._fmt_media_time(duration_ms)}"
-                time_metrics = QFontMetrics(time_font)
                 painter.drawText(
-                    QRectF(bar_left, bar_y - 12, bar_total_w, 12),
+                    QRectF(bar_left + bar_total_w + 8, bar_y - 5.5, time_w, 12),
                     Qt.AlignRight | Qt.AlignVCenter, time_text)
 
     def _paint_control_buttons(self, painter, rect, btn_w, gap, playing):
@@ -2880,10 +1544,6 @@ class DynamicIslandWidget(QWidget):
                     if name == "open_link":
                         self.open_link_requested.emit(
                             self._clipboard_open_url or "")
-                    elif name == "copy_code":
-                        self.code_copy_requested.emit()
-                    elif name == "open_transfer":
-                        self.transfer_open_requested.emit()
                     else:
                         self.media_control_clicked.emit(name)
                     event.accept()
@@ -2897,8 +1557,7 @@ class CapsuleWidget(QMainWindow):
 
     def moveEvent(self, event):
         """阻止窗口移动 - 强制回到锚点位置"""
-        # 如果锚点已设置，强制窗口回到锚点位置（含游戏模式右上角锚点
-        # 与锚点切换滑动偏移，统一走 _apply_anchor_position）
+        # 如果锚点已设置，强制窗口回到锚点位置
         if hasattr(self, '_anchor_x') and self._anchor_x is not None:
             # 使用 QTimer 延迟设置位置，避免递归调用
             QTimer.singleShot(
@@ -2922,17 +1581,12 @@ class CapsuleWidget(QMainWindow):
         # 窗口状态
         self._is_dimmed = False
         self._idle_timer = None
-        # 硬件高负载告警真实状态（游戏形态期间只记录不展示，退出游戏后可恢复）
-        self._hw_alert_active = False
-        self._hw_alert_stats = None
         self._native_main_window = None
         self._tray_icon = None
         self._smtc_monitor = None
-        self._bt_monitor = None
         self._clipboard_monitor = None
         self._clipboard_panel = None
         self._hw_monitor = None
-        self._calendar_monitor = None
         self._todo_backend = None
         self._settings_backend = None
 
@@ -2940,14 +1594,6 @@ class CapsuleWidget(QMainWindow):
         self._anchor_mode = "center_top"
         self._anchor_x = None
         self._anchor_y = None
-        # 游戏模式：游戏运行时岛钉到屏幕右上角显示瘦小帧率形态
-        self._game_mode = False
-        # 检测到游戏但首帧数据尚未到达时的等待信息 / 兜底切换定时器
-        self._game_pending_info = None
-        self._game_switch_timer = None
-        # 锚点切换滑动偏移（动画期间叠加在锚点定位上，无动画时为 0）
-        self._pos_offset = QPointF(0, 0)
-        self._pos_anim = None
 
         # 初始化UI
         self._init_ui()
@@ -2958,7 +1604,6 @@ class CapsuleWidget(QMainWindow):
         self._init_bluetooth()
         self._init_clipboard()
         self._init_hardware()
-        self._init_calendar()
         self._init_todo_reminder()
 
         # 设置窗口位置
@@ -2970,6 +1615,9 @@ class CapsuleWidget(QMainWindow):
         # 使用 Windows API 锁定窗口位置
         if sys.platform == "win32":
             self._lock_window_position()
+            # 置顶悬浮窗不需要键盘焦点：加上 WS_EX_NOACTIVATE，
+            # 避免点击灵动岛时抢走独占全屏游戏的前台（游戏会被系统最小化）
+            self._apply_no_activate()
 
     def _init_ui(self):
         """初始化UI"""
@@ -3028,6 +1676,7 @@ class CapsuleWidget(QMainWindow):
             return
         self.island.set_clipboard_event(info)
 
+
     def _on_clipboard_open_link(self, url):
         """剪贴板通知上的"打开"按钮：识别链接一键打开"""
         if url:
@@ -3051,57 +1700,18 @@ class CapsuleWidget(QMainWindow):
             print(f"[Capsule] 硬件监控初始化失败: {e}")
 
     def _on_hw_alert(self, active, stats):
-        """高负载开始/结束：弹出或收回硬件告警形态，并取消可能的闲置减淡
-
-        游戏启动/运行期间静默降级：只记录日志、不向界面弹报警，避免启动
-        游戏时被高负载告警打断；退出游戏后若仍处于高负载会恢复展示。
-        """
+        """高负载开始/结束：弹出或收回硬件告警形态，并取消可能的闲置减淡"""
         self._reset_idle_timer()
-        self._hw_alert_active = bool(active)
-        self._hw_alert_stats = stats if active else None
-        if self._game_notification_muted():
-            if active:
-                print("[Capsule] 游戏形态期间硬件高负载告警已静默（仅记录日志）")
-            return
         if not self._notify_enabled("notify_hardware"):
             return
         self.island.set_hw_alert(active, stats)
 
     def _on_hw_stats(self, stats):
-        """采样更新：告警展示期间刷新负载条；游戏形态复用同一份采样显示温度/内存"""
+        """采样更新：告警展示期间刷新负载条"""
         if self.island.is_hw_alerting():
             self.island.set_hardware_stats(stats)
-        self.island.set_system_stats(stats)
         dlog("Island", f"hw payload gpu_temp={stats.get('gpu_temp')} "
                        f"mem={stats.get('mem')} cpu_temp={stats.get('cpu_temp')}")
-
-    def _game_notification_muted(self):
-        """游戏启动/运行期间是否静默提醒（不向界面弹任何报警提示）"""
-        return self._game_mode or self._game_pending_info is not None
-
-    def _init_calendar(self):
-        """初始化日历监控（Outlook COM 读下一条日程，临近时弹提醒）
-
-        未装 / 未运行 Outlook：后端静默不弹任何通知，不影响其他形态。
-        """
-        try:
-            from capsule_app.calendar_backend import CalendarMonitor
-            self._calendar_monitor = CalendarMonitor()
-            self._calendar_monitor.approaching.connect(
-                self._on_calendar_approaching)
-        except Exception as e:
-            print(f"[Capsule] 日历监控初始化失败: {e}")
-
-    def _on_calendar_approaching(self, info):
-        """下一条日程临近：弹出灵动岛通知，并取消可能的闲置减淡"""
-        self._reset_idle_timer()
-        self.island.set_calendar_event(info)
-
-    def _on_calendar_open(self, entry_id):
-        """日历通知被点击：在 Outlook 中打开该约会（EntryID 为空则打开日历视图）"""
-        if self._calendar_monitor is not None:
-            self._calendar_monitor.open_in_outlook(entry_id or "")
-        self.island.dismiss_calendar_event()
 
     # --- 待办到点提醒 ---
     def _init_todo_reminder(self):
@@ -3153,11 +1763,8 @@ class CapsuleWidget(QMainWindow):
 
         panel.show_at(QPoint(x, y))
 
-    # ------------------------------------------------------------------
-    # 剪贴板历史管理
-    # ------------------------------------------------------------------
     def _clear_clipboard_history(self):
-        """主界面/设置窗口"清空剪贴板历史"按钮：清空本地剪贴板历史"""
+        """清空本地剪贴板历史（主界面按钮调用）"""
         if self._clipboard_monitor is not None:
             self._clipboard_monitor.clear_history()
             print("[Capsule] 已清空剪贴板历史")
@@ -3193,17 +1800,14 @@ class CapsuleWidget(QMainWindow):
             traceback.print_exc()
 
     def _open_native_settings_window(self):
-        """托盘"控制台"入口：打开统一主窗口并定位到日志页。
-
-        日志/蓝牙/设置等页面都已并入 NativeMainWindow，
-        不再使用独立窗口。
-        """
+        """托盘"设置"入口：打开统一主窗口并定位到日志页。"""
         self._open_native_main_window()
         try:
             if self._native_main_window is not None:
                 self._native_main_window.select_page("nav.log")
         except Exception:
             pass
+
 
     def _on_island_size_changed(self, w, h):
         """胶囊尺寸变化时，按固定锚点重新定位窗口
@@ -3215,45 +1819,6 @@ class CapsuleWidget(QMainWindow):
         if self._anchor_x is None:
             self._setup_window_geometry()
             return
-        self._apply_anchor_position(self.island.size())
-
-    def set_game_mode(self, active):
-        """切换游戏模式：岛滑动到屏幕右上角（瘦小帧率形态）或回到配置锚点
-
-        锚点切换伴随一次平滑滑动：先按新锚点定位，再把旧位置作为偏移量
-        动画归零，避免窗口横跨屏幕瞬移；滑动期间尺寸动画仍正常叠加。
-        """
-        active = bool(active)
-        if active == self._game_mode:
-            return
-        print(f"[Capsule] 游戏模式: {'开启(右上角)' if active else '关闭(回锚点)'}")
-        old_pos = self.geometry().topLeft()
-        self._game_mode = active
-        self._pos_offset = QPointF(0, 0)
-        if self._anchor_x is None:
-            return  # 尚未完成首次定位，由初始化流程按新模式处理
-        self._setup_window_geometry()
-        dx = old_pos.x() - self.x()
-        dy = old_pos.y() - self.y()
-        if dx == 0 and dy == 0:
-            return
-        # 从旧位置滑动到新锚点：先把偏移补回去消除瞬移，再动画归零
-        self._pos_offset = QPointF(dx, dy)
-        self._apply_anchor_position(self.island.size())
-        if self._pos_anim is None:
-            self._pos_anim = QVariantAnimation(self)
-            self._pos_anim.setEasingCurve(QEasingCurve.OutCubic)
-            self._pos_anim.valueChanged.connect(self._on_pos_anim)
-        self._pos_anim.stop()
-        duration = self._config.get("animation", {}).get("collapse_ms", 240)
-        self._pos_anim.setDuration(duration)
-        self._pos_anim.setStartValue(QPointF(dx, dy))
-        self._pos_anim.setEndValue(QPointF(0, 0))
-        self._pos_anim.start()
-
-    def _on_pos_anim(self, offset):
-        """锚点滑动帧：更新位置偏移并按当前尺寸重新定位"""
-        self._pos_offset = offset
         self._apply_anchor_position(self.island.size())
 
     def _setup_window_geometry(self):
@@ -3268,12 +1833,7 @@ class CapsuleWidget(QMainWindow):
         sg = screen.availableGeometry()
 
         anchor = self._config.get("anchor", "top_center")
-        if self._game_mode:
-            # 游戏模式：锚点语义为窗口右缘 x + 窗口顶部 y，钉在屏幕右上角
-            self._anchor_mode = "right_top"
-            self._anchor_x = sg.x() + sg.width() - 10
-            self._anchor_y = sg.y() + 10
-        elif anchor == "top_center":
+        if anchor == "top_center":
             # 锚点语义：窗口中心 x + 窗口顶部 y
             self._anchor_mode = "center_top"
             self._anchor_x = sg.x() + sg.width() // 2
@@ -3291,15 +1851,9 @@ class CapsuleWidget(QMainWindow):
         if self._anchor_mode == "center_top":
             x = self._anchor_x - size.width() // 2
             y = self._anchor_y
-        elif self._anchor_mode == "right_top":
-            x = self._anchor_x - size.width()
-            y = self._anchor_y
         else:
             x = self._anchor_x
             y = self._anchor_y - size.height() // 2
-        # 叠加锚点切换滑动偏移（无动画时为 0）
-        x += int(round(self._pos_offset.x()))
-        y += int(round(self._pos_offset.y()))
         self.setGeometry(x, y, size.width(), size.height())
 
     def _lock_window_position(self):
@@ -3347,6 +1901,42 @@ class CapsuleWidget(QMainWindow):
             print(f"[CapsuleWindow] 窗口位置已锁定：{rect.left}, {rect.top}")
         except Exception as e:
             print(f"[CapsuleWindow] 锁定窗口位置失败：{e}")
+
+    def _apply_no_activate(self):
+        """设置 WS_EX_NOACTIVATE：点击灵动岛不夺取前台窗口
+
+        Windows 的独占全屏游戏一旦失去前台就会立刻最小化。灵动岛是常驻
+        置顶悬浮窗，用户点它只是想看内容，不应该把游戏切出全屏（表现为
+        「点灵动岛直接跳回桌面」）。NOACTIVATE 只阻止「成为活动窗口」，
+        鼠标点击/悬停事件照常投递，悬停展开等功能不受影响。
+        """
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            hwnd = int(self.winId())
+            GWL_EXSTYLE = -20
+            WS_EX_NOACTIVATE = 0x08000000
+            user32 = ctypes.windll.user32
+            user32.GetWindowLongPtrW.restype = ctypes.c_void_p
+            user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+            user32.SetWindowLongPtrW.restype = ctypes.c_void_p
+            user32.SetWindowLongPtrW.argtypes = [
+                wintypes.HWND, ctypes.c_int, ctypes.c_void_p]
+            ex_style = user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) or 0
+            if not ex_style & WS_EX_NOACTIVATE:
+                user32.SetWindowLongPtrW(
+                    hwnd, GWL_EXSTYLE, ex_style | WS_EX_NOACTIVATE)
+                print("[CapsuleWindow] 已设置 WS_EX_NOACTIVATE："
+                      "点击灵动岛不再抢游戏前台")
+        except Exception as e:
+            print(f"[CapsuleWindow] 设置 WS_EX_NOACTIVATE 失败：{e}")
+
+    def showEvent(self, event):
+        """窗口显示后重新确认 NOACTIVATE（原生窗口可能在 show 时重建样式）"""
+        super().showEvent(event)
+        if sys.platform == "win32":
+            self._apply_no_activate()
 
     def _init_system_tray(self):
         """初始化系统托盘图标与菜单。"""
@@ -3437,12 +2027,8 @@ class CapsuleWidget(QMainWindow):
             self._clipboard_monitor.detach()
         if self._smtc_monitor is not None:
             self._smtc_monitor.stop()
-        if self._bt_monitor is not None:
-            self._bt_monitor.stop()
         if self._hw_monitor is not None:
             self._hw_monitor.stop()
-        if self._calendar_monitor is not None:
-            self._calendar_monitor.stop()
         # 注意：不在此处调用 gc.collect()。各 COM 线程的 stop() 已在
         # 各自套间内 gc.collect() 并 join，主线程做 gc 反而可能跨套间
         # Release 残留 COM 指针 → 0xC0000005 闪退。
@@ -3478,6 +2064,7 @@ class CapsuleWidget(QMainWindow):
             self._apply_settings(self._settings_backend.get_settings())
         except Exception as e:
             print(f"[Capsule] 设置后端初始化失败: {e}")
+
 
     def _apply_settings(self, settings):
         """设置变化时动态生效（无需重启）"""
@@ -3575,12 +2162,6 @@ class CapsuleWidget(QMainWindow):
             if self.island.is_clipboard_notifying():
                 print("[CapsuleWindow] 打开剪贴板历史（通知期间）")
                 self._open_clipboard_panel()
-                return
-
-            # 日历通知展示期间点胶囊：在 Outlook 中打开该约会
-            if self.island.is_calendar_notifying():
-                print("[CapsuleWindow] 打开日历")
-                self._on_calendar_open(self.island._calendar_open_id or "")
                 return
 
             # 待办提醒展示期间点胶囊：打开控制台待办页

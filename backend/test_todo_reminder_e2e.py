@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QPushButton
 
-STORAGE = Path.home() / ".pyisland_lite"
+STORAGE = Path.home() / ".lsletui"
 TODO_FILE = STORAGE / "todos.json"
 STATE_FILE = STORAGE / "todo_reminders.json"
 
@@ -258,10 +258,9 @@ check("跳页后停在待办页", win._nav.currentRow() == win.NAV_KEYS.index("n
 
 # ---- 5. 与更高优先级通知共存 --------------------------------------------
 i2 = DynamicIslandWidget(load_config())
-i2.set_calendar_event({"title": "日历占位", "start_time": "10:00", "entry_id": ""}) \
-    if hasattr(i2, "set_calendar_event") else None
+i2.set_clipboard_event({"kind": "text", "preview": "剪贴板占位"})
 i2.set_todo_event({"id": 2, "text": "待办", "remindAt": due})
-check("日历展示中待办不抢占 is_todo_notifying", i2.is_todo_notifying() is False)
+check("剪贴板展示中待办不抢占 is_todo_notifying", i2.is_todo_notifying() is False)
 check("但待办事件已记录", i2._todo_event is not None)
 
 # ---- 收尾：恢复用户数据 --------------------------------------------------

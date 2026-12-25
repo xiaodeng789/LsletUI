@@ -1,14 +1,15 @@
 """待办提醒调度后端。
 
-待办列表由原生主界面写入 ~/.pyisland_lite/todos.json（裸数组，字段
+待办列表由原生主界面写入 ~/.lsletui/todos.json（裸数组，字段
 id/text/completed/remindAt，remindAt 为毫秒时间戳）。本类只做调度：
 到点发 reminder_due 信号，由灵动岛弹提醒，不依赖主界面是否打开。
 
-「已提醒过」的记录单独写 ~/.pyisland_lite/todo_reminders.json：主界面
+「已提醒过」的记录单独写 ~/.lsletui/todo_reminders.json：主界面
 只认 todos.json 的裸数组结构，两个写入方共用一个文件会互相破坏格式。
 """
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -19,7 +20,7 @@ CHECK_INTERVAL_MS = 15 * 1000
 # 应用未运行导致错过的提醒，12 小时内补发一次；更早的直接忽略
 CATCH_UP_MS = 12 * 60 * 60 * 1000
 
-_STORAGE_DIR = Path.home() / ".pyisland_lite"
+_STORAGE_DIR = Path.home() / ".lsletui"
 TODO_FILE = _STORAGE_DIR / "todos.json"
 STATE_FILE = _STORAGE_DIR / "todo_reminders.json"
 
@@ -73,9 +74,19 @@ class TodoReminderBackend(QObject):
     def _save_state(self):
         try:
             _STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-            STATE_FILE.write_text(
-                json.dumps(sorted(self._notified), ensure_ascii=False),
-                encoding="utf-8")
+            # 临时文件 + 原子替换，避免中断写入导致提醒状态 JSON 损坏
+            tmp = STATE_FILE.with_name(STATE_FILE.name + ".tmp")
+            try:
+                tmp.write_text(
+                    json.dumps(sorted(self._notified), ensure_ascii=False),
+                    encoding="utf-8")
+                os.replace(tmp, STATE_FILE)
+            finally:
+                if tmp.exists():
+                    try:
+                        tmp.unlink()
+                    except OSError:
+                        pass
         except Exception as e:
             print(f"[TodoReminder] 保存提醒状态失败: {e}")
 
@@ -87,12 +98,16 @@ class TodoReminderBackend(QObject):
             return
         if mtime == self._mtime:
             return
-        self._mtime = mtime
         try:
             data = json.loads(TODO_FILE.read_text(encoding="utf-8"))
         except Exception as e:
-            print(f"[TodoReminder] 读取待办文件失败: {e}")
+            # 解析失败不消费 mtime：可能读到写入一半的文件，下个周期重试
+            if getattr(self, "_last_reload_err", None) != str(e):
+                self._last_reload_err = str(e)
+                print(f"[TodoReminder] 读取待办文件失败: {e}")
             return
+        self._mtime = mtime
+        self._last_reload_err = None
         if isinstance(data, dict):
             # 兼容 0.1.x 的 {"todos": [...], "notified": [...]} 结构
             todos = data.get("todos")
@@ -134,8 +149,10 @@ class TodoReminderBackend(QObject):
         ]
         # 清掉已失效的提醒记录，避免 notified 集合无限增长
         valid = {self._key(t) for t in self._todos if t.get("remindAt")}
+        before = set(self._notified)
         self._notified &= valid
-        self._save_state()
+        if self._notified != before:
+            self._save_state()
 
     @staticmethod
     def _key(todo):

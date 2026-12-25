@@ -24,6 +24,22 @@
     "width": 340,
     "height": 56
   },
+  "bt_notify": {
+    "width": 300,
+    "height": 64
+  },
+  "clipboard_notify": {
+    "width": 310,
+    "height": 48
+  },
+  "hw_alert": {
+    "width": 348,
+    "height": 84
+  },
+  "todo_notify": {
+    "width": 320,
+    "height": 64
+  },
   "background_color": "#000000",
   "background_alpha": 0.92,
   "anchor": "top_center",
@@ -35,5 +51,5 @@
   "auto_hide": true,
   "auto_hide_delay": 10000,
   "stay_on_top": true,
-  "debug_log": true
+  "debug_log": false
 }

@@ -18,9 +18,10 @@ from PySide6.QtWidgets import (
 )
 
 from capsule_app import log_bus
+from capsule_app.log_i18n import translate_line
 from capsule_app.native_ui import tr
 
-LOG_DIR = Path.home() / ".pyisland_lite" / "logs"
+LOG_DIR = Path.home() / ".lsletui" / "logs"
 
 
 class ConsoleWidget(QWidget):
@@ -51,7 +52,7 @@ class ConsoleWidget(QWidget):
         return tr(self._lang, key, **kw)
 
     def retranslate(self, lang):
-        """语言切换后刷新本页所有可见文案（未知语言由 tr 回落中文）。"""
+        """语言切换后刷新本页所有可见文案（未知语言由 tr 回落中文）及已显示的日志。"""
         self._lang = lang
         self._filter.setPlaceholderText(self._t("log.filter"))
         self._pause.setText(self._t("log.pause"))
@@ -62,6 +63,9 @@ class ConsoleWidget(QWidget):
         self._term_btn.setToolTip(self._t("log.openTerminal.tip"))
         self._copy_btn.setText(self._t("log.copyAll"))
         self._clear_btn.setText(self._t("log.clear"))
+        # 日志原文保存在 log_bus，显示时按当前语言翻译：整屏重绘即可切换已显示的历史行
+        if not self._paused:
+            self._rerender()
 
     def _build(self):
         lay = QVBoxLayout(self)
@@ -146,7 +150,7 @@ class ConsoleWidget(QWidget):
         if not lines:
             return
         self._last_seq = newest
-        shown = [t for t in lines if self._matches(t)]
+        shown = [t for t in (translate_line(line) for line in lines) if self._matches(t)]
         if shown:
             self._append("\n".join(shown))
 
@@ -171,7 +175,8 @@ class ConsoleWidget(QWidget):
             self._autoscroll.setChecked(True)
         self._scroll_guard += 1
         try:
-            self._view.setPlainText("\n".join(t for t in history if self._matches(t)))
+            shown = [t for t in (translate_line(line) for line in history) if self._matches(t)]
+            self._view.setPlainText("\n".join(shown))
             if self._autoscroll.isChecked():
                 self._scroll_to_bottom()
         finally:

@@ -2,7 +2,7 @@
 """LsletUI - 设置页（嵌入主界面 QStackedWidget 的 QWidget）。
 
 展示 SettingsBackend 管理的高级设置：开机自启、自动减淡、
-灵动岛提醒开关、界面语言、界面主题。
+灵动岛提醒开关、界面语言、主题、液态玻璃层。
 开关使用自绘的 ToggleSwitch（iOS 风格滑动开关，瞬间切换）。
 
 i18n：所有可见文案都走 native_ui.tr()，并提供 retranslate(lang)
@@ -12,7 +12,7 @@ i18n：所有可见文案都走 native_ui.tr()，并提供 retranslate(lang)
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
-    QComboBox, QFormLayout, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QComboBox, QFormLayout, QGridLayout, QHBoxLayout, QLabel,
     QScrollArea, QVBoxLayout, QWidget,
 )
 
@@ -227,7 +227,7 @@ class SettingsPageWidget(QWidget):
 
         # 回填当前值
         self._load()
-        # 外部改动（如 Web 高级设置）同步刷新
+        # 外部改动同步刷新
         self._backend.settings_changed.connect(self._on_external_change)
 
         # 信号
@@ -357,7 +357,7 @@ class SettingsPageWidget(QWidget):
             self._updating = False
 
     def _on_external_change(self, settings):
-        # 语言被外部（托盘/Web）改动时，本页也要刷新文案
+        # 语言被外部（托盘等）改动时，本页也要刷新文案
         lang = settings.get("language", "zh") if isinstance(settings, dict) else "zh"
         if lang != self._lang:
             self.retranslate(lang)

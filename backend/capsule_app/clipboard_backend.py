@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-PyIsland Lite - 剪贴板监控后端
+LsletUI - 剪贴板监控后端
 监听系统剪贴板变化（Win32 AddClipboardFormatListener → WM_CLIPBOARDUPDATE），
 维护剪贴板历史（文本/链接/文件/图片），识别链接供一键打开。
 """
 
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -51,7 +52,7 @@ class ClipboardMonitor(QObject):
     captured = Signal(dict)  # 新剪贴板内容（驱动灵动岛轻弹）
 
     MAX_HISTORY = 20
-    HISTORY_FILE = Path.home() / ".pyisland_lite" / "clipboard_history.json"
+    HISTORY_FILE = Path.home() / ".lsletui" / "clipboard_history.json"
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -201,8 +202,19 @@ class ClipboardMonitor(QObject):
                 if "paths" in e:
                     item["paths"] = e["paths"]
                 data.append(item)
-            self.HISTORY_FILE.write_text(
-                json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            # 先写临时文件再原子替换：写入中断/磁盘满时旧历史保持完整
+            tmp = self.HISTORY_FILE.with_name(
+                self.HISTORY_FILE.name + ".tmp")
+            try:
+                tmp.write_text(json.dumps(data, ensure_ascii=False),
+                               encoding="utf-8")
+                os.replace(tmp, self.HISTORY_FILE)
+            finally:
+                if tmp.exists():
+                    try:
+                        tmp.unlink()
+                    except OSError:
+                        pass
         except Exception as e:
             print(f"[Clipboard] 保存历史失败: {e}")
 

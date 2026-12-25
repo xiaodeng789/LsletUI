@@ -1,24 +1,18 @@
 [project]
-name = "pyisland-lite"
-version = "0.1.1"
-description = "轻量级灵动岛应用 - 低内存占用，长时间运行"
-readme = "README.md"
-license = {text = "MIT"}
+name = "lsletui"
+version = "1.0.2"
+description = "LsletUI - Windows 轻量级灵动岛应用（免费功能版）"
 requires-python = ">=3.9"
 authors = [
-    {name = "PyIsland Team", email = "team@pyisland.com"}
+    {name = "LsletUI Authors"}
 ]
-keywords = ["desktop", "widget", "island", "lightweight"]
+keywords = ["desktop", "widget", "island", "lightweight", "windows"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: End Users/Desktop",
-    "License :: OSI Approved :: MIT License",
+    "License :: Other/Proprietary License",
     "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
     "Topic :: Desktop Environment",
     "Topic :: Utilities",
 ]
@@ -32,23 +26,18 @@ dependencies = [
     "psutil>=5.9.0",
     "pywin32>=306",
     "nvidia-ml-py>=12.0",
+    "pycaw>=20240210",
 ]
 
 [project.optional-dependencies]
 dev = [
     "nuitka>=1.8.0",
     "ordered-set>=4.1.0",
-    "pylint>=3.0.0",
-    "black>=23.0.0",
+    "pillow>=9.0",
 ]
 
 [project.urls]
-Homepage = "https://pyisland.com"
-Repository = "https://github.com/pyisland/pyisland-lite"
-Documentation = "https://docs.pyisland.com"
-
-[project.scripts]
-pyisland-lite = "main:main"
+Repository = "https://github.com/xiaodeng789/LsletUI"
 
 [build-system]
 requires = ["setuptools>=68.0", "wheel"]
@@ -56,14 +45,3 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
-
-[tool.black]
-line-length = 88
-target-version = ['py39']
-
-[tool.pylint.messages_control]
-disable = [
-    "C0114",
-    "C0115",
-    "C0116",
-]

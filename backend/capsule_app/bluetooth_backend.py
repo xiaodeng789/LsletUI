@@ -5,7 +5,6 @@ LsletUI - 轻量级灵动岛应用
 """
 
 import threading
-import json
 import re
 import subprocess
 import time
@@ -13,7 +12,7 @@ from PySide6.QtCore import QObject, Signal, QTimer
 
 
 class BluetoothBackend(QObject):
-    """蓝牙后端，使用PowerShell获取Windows系统已连接的蓝牙设备列表，并推送给前端"""
+    """蓝牙后端，使用 pnputil 获取 Windows 已连接的蓝牙设备列表"""
 
     # 设备列表更新信号，主线程中处理
     devices_updated = Signal(list)
@@ -24,9 +23,8 @@ class BluetoothBackend(QObject):
 
     SCAN_INTERVAL_S = 60  # 扫描间隔（秒）
 
-    def __init__(self, web_view=None):
+    def __init__(self):
         super().__init__()
-        self.web_view = web_view
         self.connected_devices = []
         self.scanning = False
         self.bt_enabled = None  # None=未知, True=开启, False=关闭
@@ -41,14 +39,8 @@ class BluetoothBackend(QObject):
         self._scan_timer = QTimer()
         self._scan_timer.timeout.connect(self._on_scan_tick)
 
-        self.devices_updated.connect(self._push_to_frontend)
-
         # 首次检测，延迟1秒执行
         QTimer.singleShot(1000, self._check_status_tick)
-
-    def set_web_view(self, web_view):
-        """设置web_view，用于向前端推送数据"""
-        self.web_view = web_view
 
     def _check_status_tick(self):
         """定期检测蓝牙开关状态，控制扫描定时器的启停"""
@@ -65,7 +57,6 @@ class BluetoothBackend(QObject):
                 # 蓝牙关闭：停止扫描和倒计时
                 self._scan_timer.stop()
                 self._update_devices([])
-        self._push_status()
 
     def _on_scan_tick(self):
         """每秒触发：倒计时归零时发起扫描"""
@@ -151,56 +142,30 @@ class BluetoothBackend(QObject):
             return True
     
     def _get_connected_bluetooth_devices(self):
-        """调用PowerShell获取已连接的蓝牙设备，延迟导入所有 heavy 模块"""
+        """用 pnputil 枚举已连接的蓝牙设备。
+
+        旧实现调用 PowerShell 的 Get-PnpDevice，本机单次要 40 秒以上，
+        15 秒超时后每次扫描都失败，还会反复拉起 powershell 进程。
+        pnputil 走同一份 PnP 数据但直接输出 XML，通常几十毫秒完成，
+        且不受系统语言影响。
+        """
         try:
-            # 延迟导入，避免启动时加载
-            import subprocess
-            import json
-            import re
-            import base64
-
-            # PowerShell命令：获取已连接的蓝牙设备。
-            # 关键：不直接输出中文 JSON —— 不同系统的控制台代码页
-            # （GBK / UTF-8）不一致会导致设备名乱码。这里把 UTF-8 编码的
-            # JSON 再做一次 Base64，Python 侧按 UTF-8 解码，与系统代码页完全无关。
-            powershell_command = """
-            $json = Get-PnpDevice -Class Bluetooth | Where-Object { $_.Status -eq 'OK' } | Select-Object FriendlyName, DeviceId | ConvertTo-Json -Compress
-            if ($null -eq $json) { '' } else { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)) }
-            """
-            # 在Windows上隐藏PowerShell窗口，避免弹出黑框
-            startupinfo = subprocess.STARTUPINFO()
-            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            startupinfo.wShowWindow = subprocess.SW_HIDE
-
-            # 以字节方式捕获输出，自行做 Base64 -> UTF-8 解码
+            import xml.etree.ElementTree as ET
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             result = subprocess.run(
-                ["powershell", "-NoProfile", "-Command", powershell_command],
-                capture_output=True,
-                startupinfo=startupinfo,
-                timeout=15
-            )
-
+                ["pnputil", "/enum-devices", "/class", "Bluetooth",
+                 "/connected", "/format", "xml"],
+                capture_output=True, timeout=10, creationflags=flags)
             if result.returncode != 0:
                 err = result.stderr.decode("utf-8", errors="replace")
-                print(f"[Bluetooth] PowerShell命令执行失败: {err}")
+                print(f"[Bluetooth] pnputil 枚举失败: {err.strip()}")
                 return []
-
-            b64_text = result.stdout.decode("ascii", errors="ignore").strip()
-            if not b64_text:
-                print("[Bluetooth] PowerShell返回空输出")
-                return []
-            try:
-                json_text = base64.b64decode(b64_text).decode("utf-8")
-            except Exception as e:
-                print(f"[Bluetooth] Base64/UTF-8 解码失败: {e}")
-                return []
-            try:
-                devices = json.loads(json_text)
-            except json.JSONDecodeError as e:
-                print(f"[Bluetooth] JSON解析失败: {e}, 输出内容: {json_text[:200]}...")
-                return []
-            if not isinstance(devices, list):
-                devices = [devices] if devices else []
+            root = ET.fromstring(result.stdout.decode("utf-8", errors="replace"))
+            devices = [
+                {"FriendlyName": node.findtext("DeviceDescription") or "",
+                 "DeviceId": node.get("InstanceId") or ""}
+                for node in root.findall("Device")
+            ]
 
             # 过滤掉系统蓝牙适配器与协议服务节点，只保留真实外设。
             # 注意：不要加入"无线"这类过宽的中文关键词——真实设备（如
@@ -246,7 +211,7 @@ class BluetoothBackend(QObject):
             return devices_list
             
         except Exception as e:
-            print(f"[Bluetooth] 解析PowerShell输出失败: {e}")
+            print(f"[Bluetooth] 解析蓝牙设备列表失败: {e}")
             return []
     
     def _update_devices(self, devices):
@@ -260,38 +225,9 @@ class BluetoothBackend(QObject):
             print("[Bluetooth] 未发现已连接的蓝牙设备")
         self.devices_updated.emit(devices)
 
-    def _push_to_frontend(self, devices):
-        """将设备列表和蓝牙状态推送给前端"""
-        if self.web_view and self.web_view.page():
-            try:
-                payload = json.dumps({
-                    "devices": devices,
-                    "btEnabled": self.bt_enabled,
-                }, ensure_ascii=True)
-                js_code = f"window.handleBluetoothDevicesUpdate && window.handleBluetoothDevicesUpdate({payload});"
-                self.web_view.page().runJavaScript(js_code)
-            except Exception as e:
-                print(f"[Bluetooth] 推送数据到前端失败: {e}")
-
     def _push_countdown(self):
-        """将倒计时秒数推送给前端"""
+        """将倒计时秒数通知界面"""
         self.countdown_updated.emit(self._countdown_remaining)
-        if self.web_view and self.web_view.page():
-            try:
-                js_code = f"window.handleBluetoothCountdown && window.handleBluetoothCountdown({self._countdown_remaining});"
-                self.web_view.page().runJavaScript(js_code)
-            except Exception:
-                pass
-
-    def _push_status(self):
-        """将蓝牙开关状态推送给前端"""
-        if self.web_view and self.web_view.page():
-            try:
-                js_val = "true" if self.bt_enabled else "false" if self.bt_enabled is False else "null"
-                js_code = f"window.handleBluetoothStatus && window.handleBluetoothStatus({js_val});"
-                self.web_view.page().runJavaScript(js_code)
-            except Exception:
-                pass
 
     def stop(self):
         """停止后台任务"""

@@ -3,17 +3,18 @@
 
 import json
 import os
-import subprocess
 import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QEvent, QTimer, QUrl, Signal, QSize, QDateTime
-from PySide6.QtGui import QDesktopServices, QFontMetrics, QIcon, QPixmap
+from PySide6.QtCore import (Qt, QEvent, QTimer, QUrl, Signal, QSize, QDateTime,
+                            QPoint, QRect, QRectF)
+from PySide6.QtGui import (QColor, QDesktopServices, QFontMetrics, QIcon, QImage,
+                           QPainter, QPainterPath, QPen, QPixmap)
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
     QDateTimeEdit, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout,
-    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
+    QLabel, QLayout, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
     QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
     QStackedWidget, QVBoxLayout, QWidget,
 )
@@ -24,11 +25,151 @@ from capsule_app.native_ui import apply_windows_ui, tr, _load_svg_icon
 from capsule_app.settings_backend import SettingsBackend
 from capsule_app.smtc_monitor_backend import SMTCMonitorBackend
 
-TODO_FILE = Path.home() / ".pyisland_lite" / "todos.json"
+TODO_FILE = Path.home() / ".lsletui" / "todos.json"
+LSETUI_GITHUB = "https://github.com/xiaodeng789/LsletUI"
 LINKS = (
-    ("wait.website", "https://lsletuiapp.xiaodeng123.cn/"),
-    ("GitHub", "https://github.com/xiaodeng789/LsletUI"),
+    ("GitHub", LSETUI_GITHUB),
 )
+
+# 关于页「支持平台」logo 墙：(文件名, 显示名)，图片位于 backend/img/<子目录>/
+# 显示名可为 str（不随语言变化，如 Intel/AMD/NVIDIA 等品牌名），
+# 也可为 {"zh": ..., "zh-TW": ..., "en": ...}，其余语言统一回退到英文名
+MUSIC_LOGO_DIR = "music logo"
+HARDWARE_LOGO_DIR = "yingjian"
+MUSIC_PLATFORMS = (
+    ("cloudmusic.jpg", {"zh": "网易云音乐", "zh-TW": "網易雲音樂", "en": "NetEase Cloud Music"}),
+    ("qqmusic.jpg", {"zh": "QQ音乐", "zh-TW": "QQ音樂", "en": "QQ Music"}),
+    ("kugou.jpg", {"zh": "酷狗音乐", "zh-TW": "酷狗音樂", "en": "Kugou Music"}),
+    ("kuwo.jpg", {"zh": "酷我音乐", "zh-TW": "酷我音樂", "en": "Kuwo Music"}),
+    ("qishuimusic.jpg", {"zh": "汽水音乐", "zh-TW": "汽水音樂", "en": "Soda Music"}),
+    ("qianqian.jpg", {"zh": "千千音乐", "zh-TW": "千千音樂", "en": "Qianqian Music"}),
+    ("Apple Music.jpg", "Apple Music"),
+    ("Spotify.jpg", "Spotify"),
+    ("YouTube Music.jpg", "YouTube Music"),
+    ("foobar2000.jpg", "foobar2000"),
+    ("MediaMonkey.jpg", "MediaMonkey"),
+    ("Audacity.jpg", "Audacity"),
+    ("MusicBee.jpg", "MusicBee"),
+)
+HARDWARE_PLATFORMS = (
+    ("Intellogo.png", "Intel"),
+    ("amdlogo.png", "AMD"),
+    ("nvidialogo.png", "NVIDIA"),
+)
+
+
+def _platform_name(name, lang):
+    if isinstance(name, str):
+        return name
+    return name.get(lang) or name.get("en") or name.get("zh", "")
+
+
+class _FlowLayout(QLayout):
+    """按行排列、宽度不够自动换行的流式布局（logo 墙随窗口宽度折行）。"""
+
+    def __init__(self, parent=None, hspacing=10, vspacing=10):
+        super().__init__(parent)
+        self._items = []
+        self._hspace = hspacing
+        self._vspace = vspacing
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):
+        self._items.append(item)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, index):
+        if 0 <= index < len(self._items):
+            return self._items[index]
+        return None
+
+    def takeAt(self, index):
+        if 0 <= index < len(self._items):
+            return self._items.pop(index)
+        return None
+
+    def expandingDirections(self):
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._do_layout(QRect(0, 0, width, 0), True)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._do_layout(rect, False)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        size = QSize()
+        for item in self._items:
+            size = size.expandedTo(item.minimumSize())
+        margins = self.contentsMargins()
+        size += QSize(margins.left() + margins.right(), margins.top() + margins.bottom())
+        return size
+
+    def _do_layout(self, rect, test_only):
+        x = rect.x()
+        y = rect.y()
+        line_height = 0
+        for item in self._items:
+            hint = item.sizeHint()
+            next_x = x + hint.width() + self._hspace
+            if next_x - self._hspace > rect.right() and line_height > 0:
+                x = rect.x()
+                y += line_height + self._vspace
+                next_x = x + hint.width() + self._hspace
+                line_height = 0
+            if not test_only:
+                item.setGeometry(QRect(QPoint(x, y), hint))
+            x = next_x
+            line_height = max(line_height, hint.height())
+        return y + line_height - rect.y()
+
+
+def _render_logo_tile(path, tile=44, content=34):
+    """把平台 logo 画成白底圆角小方块。
+
+    部分 jpg 的「透明底」其实是棋盘格画进了像素里，先把近白的浅灰像素
+    漂白再缩放，否则缩成小图标后格子会很明显；透明 PNG 先垫白底，
+    否则转 RGB 后透明区域会变黑。
+    """
+    src = QImage(str(path))
+    if src.isNull():
+        return QPixmap()
+    scaled = src.scaled(content * 2, content * 2,
+                        Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    flat = QImage(scaled.size(), QImage.Format_RGB32)
+    flat.fill(Qt.white)
+    painter = QPainter(flat)
+    painter.drawImage(0, 0, scaled)
+    painter.end()
+    for y in range(flat.height()):
+        for x in range(flat.width()):
+            c = flat.pixelColor(x, y)
+            if c.red() >= 0xe6 and c.green() >= 0xe6 and c.blue() >= 0xe6:
+                flat.setPixelColor(x, y, Qt.white)
+    logo = flat.scaled(content, content, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    tile_pm = QPixmap(tile, tile)
+    tile_pm.fill(Qt.transparent)
+    painter = QPainter(tile_pm)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setRenderHint(QPainter.SmoothPixmapTransform)
+    rounded = QPainterPath()
+    rounded.addRoundedRect(QRectF(0.5, 0.5, tile - 1, tile - 1), 10, 10)
+    painter.fillPath(rounded, QColor("#ffffff"))
+    painter.setPen(QPen(QColor(0, 0, 0, 30), 1))
+    painter.drawPath(rounded)
+    painter.drawImage((tile - logo.width()) // 2,
+                      (tile - logo.height()) // 2, logo)
+    painter.end()
+    return tile_pm
 
 
 def _card():
@@ -52,6 +193,12 @@ class _ElidedLabel(QLabel):
         metrics = QFontMetrics(self.font())
         self.setText(metrics.elidedText(self._full, self._mode, max(0, self.width())))
         super().resizeEvent(event)
+
+    def setFullText(self, text):
+        self._full = text
+        self.setToolTip(text)
+        metrics = QFontMetrics(self.font())
+        self.setText(metrics.elidedText(text, self._mode, max(0, self.width())))
 
 
 class _TitleBar(QWidget):
@@ -459,15 +606,15 @@ class NativeMainWindow(QMainWindow):
         self._about_page = self._build_about_page()
 
         for page in (self._home_page, self._log_page, self._bt_page,
-                     self._settings_page,
-                     self._todo_page, self._links_page, self._about_page):
+                     self._settings_page, self._todo_page,
+                     self._links_page, self._about_page):
             self._stack.addWidget(page)
 
         self._nav.currentRowChanged.connect(self._on_nav)
         self._fill_nav()
         self._nav.setCurrentRow(0)
 
-    # 侧边栏导航顺序（与 _stack 页面一一对应）
+    # 导航顺序（与 _stack 页面一一对应）
     NAV_KEYS = (
         "nav.home", "nav.log", "nav.bluetooth",
         "nav.settings", "nav.todo", "nav.links", "nav.about",
@@ -603,7 +750,7 @@ class NativeMainWindow(QMainWindow):
     def _build_todo_page(self):
         page, lay = self._page_layout("_todo_title")
 
-        # 输入行：主按钮紧贴输入框，与批量操作按钮同规格
+        # 输入行：主按钮紧贴输入框，与格式中转站的批量按钮同规格
         row = QHBoxLayout()
         row.setSpacing(8)
         self._todo_input = QLineEdit()
@@ -644,7 +791,7 @@ class NativeMainWindow(QMainWindow):
         filt.addWidget(self._todo_clear)
         lay.addLayout(filt)
 
-        # 列表：滚动区 + 卡片行（与批量列表一致）。
+        # 列表：滚动区 + 卡片行（与格式中转站一致）。
         # 不用 QListWidget+setItemWidget：行内控件的宽度与悬停态都受列表项尺寸牵制
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -667,6 +814,7 @@ class NativeMainWindow(QMainWindow):
         self._load_todos()
         return page
 
+
     def _build_links_page(self):
         page, lay = self._page_layout("_links_title")
         self._link_btns = []
@@ -683,7 +831,7 @@ class NativeMainWindow(QMainWindow):
 
     def _build_about_page(self):
         page, lay = self._page_layout("_about_title")
-        self._about_ver = QLabel("LsletUI Free v0.2.0")
+        self._about_ver = QLabel("LsletUI v1.0.2")
         lay.addWidget(self._about_ver)
         self._about_hint = QLabel()
         self._about_hint.setObjectName("hint")
@@ -694,7 +842,7 @@ class NativeMainWindow(QMainWindow):
         self._hist_btn = QPushButton()
         self._bug_btn = QPushButton()
         self._help_btn.clicked.connect(
-            lambda: QDesktopServices.openUrl(QUrl("https://lsletui.xiaodeng123.cn")))
+            lambda: QDesktopServices.openUrl(QUrl(LSETUI_GITHUB)))
         self._hist_btn.clicked.connect(self.open_clipboard_requested.emit)
         self._bug_btn.clicked.connect(self._report_bug)
         row.addWidget(self._help_btn)
@@ -702,8 +850,60 @@ class NativeMainWindow(QMainWindow):
         row.addWidget(self._bug_btn)
         row.addStretch(1)
         lay.addLayout(row)
-        lay.addStretch(1)
+
+        # 平台 logo 墙放进滚动区：默认尺寸完整显示，窗口缩到最小时
+        # 只有这一块滚动，标题与按钮保持常驻
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        host = QWidget()
+        host_lay = QVBoxLayout(host)
+        host_lay.setContentsMargins(0, 6, 0, 0)
+        host_lay.setSpacing(8)
+
+        self._music_platform_title = QLabel()
+        self._music_platform_title.setObjectName("sectionTitle")
+        host_lay.addWidget(self._music_platform_title)
+        self._platform_captions = []
+        host_lay.addWidget(self._build_logo_wall(MUSIC_LOGO_DIR, MUSIC_PLATFORMS))
+
+        self._hw_platform_title = QLabel()
+        self._hw_platform_title.setObjectName("sectionTitle")
+        host_lay.addWidget(self._hw_platform_title)
+        host_lay.addWidget(self._build_logo_wall(HARDWARE_LOGO_DIR, HARDWARE_PLATFORMS))
+
+        host_lay.addStretch(1)
+        scroll.setWidget(host)
+        lay.addWidget(scroll, 1)
         return page
+
+    def _build_logo_wall(self, folder, entries):
+        from capsule_app.native_ui import _IMG_DIR
+        card = _card()
+        flow = _FlowLayout(card, hspacing=10, vspacing=10)
+        flow.setContentsMargins(12, 12, 12, 12)
+        for file_name, name in entries:
+            display = _platform_name(name, self._lang)
+            item = QWidget()
+            item.setFixedWidth(84)
+            box = QVBoxLayout(item)
+            box.setContentsMargins(0, 0, 0, 0)
+            box.setSpacing(5)
+            tile = QLabel()
+            tile.setFixedSize(44, 44)
+            tile.setAlignment(Qt.AlignCenter)
+            pixmap = _render_logo_tile(_IMG_DIR / folder / file_name)
+            if not pixmap.isNull():
+                tile.setPixmap(pixmap)
+            tile.setToolTip(display)
+            box.addWidget(tile, 0, Qt.AlignHCenter)
+            caption = _ElidedLabel(display)
+            caption.setObjectName("logoCaption")
+            caption.setAlignment(Qt.AlignHCenter)
+            box.addWidget(caption)
+            self._platform_captions.append((caption, tile, name))
+            flow.addWidget(item)
+        return card
 
     def _wire_backends(self):
         self.bluetooth_backend.devices_updated.connect(self._on_bt_devices)
@@ -758,10 +958,16 @@ class NativeMainWindow(QMainWindow):
         self._settings_title.setText(self._t("nav.settings"))
         self._links_title.setText(self._t("wait.title"))
         for btn, name in self._link_btns:
-            btn.setText(self._t(name) if name.startswith("wait.") else name)
+            btn.setText(name)
         self._thanks.setText(self._t("wait.thanks"))
         self._about_title.setText(self._t("about.title"))
         self._about_hint.setText(self._t("about.settingsHint"))
+        self._music_platform_title.setText(self._t("about.musicPlatforms"))
+        self._hw_platform_title.setText(self._t("about.hardwarePlatforms"))
+        for caption, tile, name in self._platform_captions:
+            display = _platform_name(name, self._lang)
+            caption.setFullText(display)
+            tile.setToolTip(display)
         self._help_btn.setText(self._t("about.help"))
         self._hist_btn.setText(self._t("about.history"))
         self._bug_btn.setText(self._t("about.bug"))
@@ -842,17 +1048,25 @@ class NativeMainWindow(QMainWindow):
                 data = json.loads(TODO_FILE.read_text(encoding="utf-8"))
                 if isinstance(data, list):
                     self._todo_items = data
-        except Exception:
+        except Exception as e:
+            print(f"[Todo] 读取待办文件失败: {e}")
             self._todo_items = []
         self._render_todos()
 
     def _save_todos(self):
+        # 原子写：中途失败/断电不能把待办清单截断成非法 JSON
+        tmp = TODO_FILE.with_name(TODO_FILE.name + ".tmp")
         try:
             TODO_FILE.parent.mkdir(parents=True, exist_ok=True)
-            TODO_FILE.write_text(
+            tmp.write_text(
                 json.dumps(self._todo_items, ensure_ascii=False, indent=2),
                 encoding="utf-8")
+            os.replace(tmp, TODO_FILE)
         except Exception as e:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
             print(f"[Todo] 保存失败: {e}")
             return
         # 提醒调度器立即看到新的 remindAt，不用等下一个轮询周期
@@ -959,22 +1173,28 @@ class NativeMainWindow(QMainWindow):
         return card
 
     def _build_remind_menu(self, todo):
-        """提醒菜单：三个常用预设 + 自定义时间 + 清除"""
+        """提醒菜单：三个常用预设 + 自定义时间 + 清除
+
+        预设时间必须在点击时按当时时间计算：行菜单只在渲染时创建一次，
+        主界面长期驻留后若沿用创建时的时间，提醒会落到过去甚至被过期跳过。
+        """
         menu = QMenu(self)
-        now = datetime.now()
         menu.addAction(
             self._t("todo.remindIn10"),
-            lambda: self._set_remind(todo, int((now + timedelta(minutes=10))
-                                               .timestamp() * 1000)))
+            lambda: self._set_remind(
+                todo, int((datetime.now() + timedelta(minutes=10))
+                          .timestamp() * 1000)))
         menu.addAction(
             self._t("todo.remindIn60"),
-            lambda: self._set_remind(todo, int((now + timedelta(hours=1))
-                                               .timestamp() * 1000)))
-        tomorrow_9 = (now + timedelta(days=1)).replace(
-            hour=9, minute=0, second=0, microsecond=0)
+            lambda: self._set_remind(
+                todo, int((datetime.now() + timedelta(hours=1))
+                          .timestamp() * 1000)))
         menu.addAction(
             self._t("todo.remindTomorrow"),
-            lambda: self._set_remind(todo, int(tomorrow_9.timestamp() * 1000)))
+            lambda: self._set_remind(
+                todo, int((datetime.now() + timedelta(days=1))
+                          .replace(hour=9, minute=0, second=0, microsecond=0)
+                          .timestamp() * 1000)))
         menu.addSeparator()
         menu.addAction(self._t("todo.remindCustom"),
                        lambda: self._pick_remind_datetime(todo))
@@ -1077,7 +1297,7 @@ class NativeMainWindow(QMainWindow):
             lines.append("设置: " + json.dumps(s, ensure_ascii=False))
         except Exception:
             pass
-        log_file = Path.home() / ".pyisland_lite" / "logs" / "lsletui.log"
+        log_file = Path.home() / ".lsletui" / "logs" / "lsletui.log"
         if log_file.exists():
             try:
                 content = log_file.read_text(encoding="utf-8", errors="replace")

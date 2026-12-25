@@ -34,9 +34,13 @@ def enabled():
     return _enabled
 
 
-def dlog(tag, message):
-    """写一行调试日志；未启用或写入失败时静默"""
-    if not enabled():
+def dlog(tag, message, force=False):
+    """写一行调试日志；未启用或写入失败时静默
+
+    force=True 表示无论调试开关是否打开都写入：用于启动初始化
+    这类低频但关键的一次性事件，否则排查问题时日志里什么都没有。
+    """
+    if not force and not enabled():
         return
     try:
         with open(LOG_PATH, "a", encoding="utf-8") as f:

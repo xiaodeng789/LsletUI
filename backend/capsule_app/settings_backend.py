@@ -4,7 +4,7 @@ LsletUI - 设置后端
 负责用户偏好的持久化（settings.json）与应用：
 - autostart：开机自启动（写入 HKCU 注册表 Run 键）
 - auto_dim / auto_dim_delay：胶囊无操作自动减淡及延迟
-- language：界面语言（zh/zh-TW/en/ja/ko/de/ru/vi），前端侧边栏据此切换界面语言
+- language：界面语言（zh/zh-TW/en/ja/ko/de/ru/vi）
 """
 
 import json
@@ -21,6 +21,8 @@ if not getattr(_sys, 'frozen', False):
     # 开发模式
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from resource_path import get_resource_path
+
+from .log_i18n import set_lang
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_VALUE_NAME = "LsletUI"
@@ -55,16 +57,13 @@ DEFAULT_SETTINGS = {
 
 
 class SettingsBackend(QObject):
-    """用户设置管理（前端、胶囊共享同一实例）"""
+    """用户设置管理（胶囊与主窗口共享同一实例）"""
 
     settings_changed = Signal(dict)
 
-    def __init__(self, web_view=None, parent=None):
+    def __init__(self, parent=None):
         super().__init__(parent)
-        self._web_views = []
-        if web_view is not None:
-            self._web_views.append(web_view)
-        self.storage_dir = Path.home() / ".pyisland_lite"
+        self.storage_dir = Path.home() / ".lsletui"
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.settings_file = self.storage_dir / "settings.json"
         self._settings = dict(DEFAULT_SETTINGS)
@@ -89,6 +88,7 @@ class SettingsBackend(QObject):
         # 修正非法语言值
         if self._settings["language"] not in ALLOWED_LANGUAGES:
             self._settings["language"] = "zh"
+        set_lang(self._settings["language"])
         # 修正非法主题值
         if self._settings["theme"] not in ALLOWED_THEMES:
             self._settings["theme"] = "dark"
@@ -137,14 +137,6 @@ class SettingsBackend(QObject):
             print(f"[Settings] 硬件预检失败: {e}")
             return None
 
-    def set_web_view(self, web_view):
-        if web_view not in self._web_views:
-            self._web_views.append(web_view)
-
-    def remove_web_view(self, web_view):
-        if web_view in self._web_views:
-            self._web_views.remove(web_view)
-
     # --- 设置修改 ---
     def set_setting(self, key, value):
         """修改单项设置；成功返回最新设置 dict，key 非法返回 None"""
@@ -171,6 +163,8 @@ class SettingsBackend(QObject):
             if value not in ALLOWED_LANGUAGES:
                 return None
             self._settings["language"] = value
+            # 先切换日志翻译语言，保证下面这条「设置已更新」就以新语言输出
+            set_lang(value)
         elif key == "theme":
             if value not in ALLOWED_THEMES:
                 return None
@@ -187,7 +181,6 @@ class SettingsBackend(QObject):
                 self._settings["liquid_glass_enabled"] = False
                 self._save()
                 self.settings_changed.emit(self.get_settings())
-                self._push_to_frontend()
                 return self.get_settings()
             self._settings["liquid_glass_enabled"] = value
         else:
@@ -196,7 +189,6 @@ class SettingsBackend(QObject):
         self._save()
         print(f"[Settings] 设置已更新: {key}={self._settings.get(key)}")
         self.settings_changed.emit(self.get_settings())
-        self._push_to_frontend()
         return self.get_settings()
 
     # --- 开机自启动（Windows 注册表） ---
@@ -251,21 +243,6 @@ class SettingsBackend(QObject):
         except OSError as e:
             print(f"[Settings] 修改开机自启失败: {e}")
             return False
-
-    # --- 前端推送 ---
-    def _push_to_frontend(self):
-        payload = json.dumps(self.get_settings(), ensure_ascii=True)
-        js = f"window.handleSettingsUpdate && window.handleSettingsUpdate({payload});"
-        for wv in self._web_views:
-            try:
-                if wv and wv.page():
-                    wv.page().runJavaScript(js)
-            except Exception as e:
-                print(f"[Settings] 推送到前端失败: {e}")
-
-    def push_to_frontend(self):
-        """供面板加载完成时主动补推一次"""
-        self._push_to_frontend()
 
     def stop(self):
         pass

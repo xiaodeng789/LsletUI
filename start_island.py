@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-PyIsland Lite - 灵动岛启动脚本
+LsletUI - 灵动岛启动脚本
 简单的后台运行灵动岛
 """
 
@@ -11,16 +11,15 @@ from pathlib import Path
 def main():
     """主函数"""
     print("=" * 50)
-    print("PyIsland Lite - 灵动岛启动器")
+    print("LsletUI - 灵动岛启动器")
     print("=" * 50)
     print()
     print("正在启动灵动岛...")
     print()
-    
+
     backend_dir = Path(__file__).parent / "backend"
     service_script = backend_dir / "main.py"
 
-    # 使用当前解释器（需已安装 PySide6）
     python_exe = sys.executable
 
     try:
@@ -32,7 +31,7 @@ def main():
     except Exception as e:
         print(f"启动失败: {e}")
         return 1
-    
+
     return 0
 
 if __name__ == "__main__":

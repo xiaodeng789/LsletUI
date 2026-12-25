@@ -4,29 +4,34 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+.pytest_cache/
 
-# Node
-node_modules/
-
-# 构建产物
-exe/
+# 构建产物与日志
 build/
-backend/dist/
+dist/
 backend/build/
+backend/dist/
+exe/
 *.spec.bak
 nuitka-crash-report.xml
+build_log.txt
+lg_err.log
+lg_out.log
+*.tmp
+*.log
 
-# 签名证书与密钥
+# 本地密钥与私有配置，切勿提交
+.env
+.env.*
+*.key
+*.pem
 *.pfx
 *.p12
-*.key
-
-# 本地标记与私密配置
-steam_appid.txt
 *.local.json
 
-# 编辑器 / 系统
+# 编辑器 / 操作系统
 .idea/
 .vscode/
 .DS_Store
 Thumbs.db
+desktop.ini

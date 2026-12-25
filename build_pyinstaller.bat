@@ -1,44 +1,41 @@
 @echo off
 chcp 65001 >nul 2>&1
 echo ========================================
-echo LsletUI 免费版 - PyInstaller 多项目打包脚本
+echo LsletUI - PyInstaller 打包脚本
 echo onedir 模式 / 禁用 UPX / 带版本信息
 echo ========================================
 echo.
 
 cd /d "%~dp0backend"
 
-rem ========================================
-rem 自动检测 Python 路径
-rem ========================================
+rem ----------------------------------------
+rem 自动检测 Python（优先 py 启动器，其次 PATH 中的 python）
+rem ----------------------------------------
 set "PYTHON_EXE="
-
-rem 优先使用系统 PATH 中的 python
-where python >nul 2>&1
-if not errorlevel 1 (
-    set "PYTHON_EXE=python"
-    goto :found_python
-)
-
-rem 尝试 py launcher
 where py >nul 2>&1
 if not errorlevel 1 (
-    set "PYTHON_EXE=py"
-    goto :found_python
+    py -3 --version >nul 2>&1
+    if not errorlevel 1 set "PYTHON_EXE=py -3"
 )
-
-echo 错误: 未找到 Python，请先安装 Python 3.10+
-pause
-exit /b 1
-
-:found_python
+if not defined PYTHON_EXE (
+    where python >nul 2>&1
+    if not errorlevel 1 (
+        python --version >nul 2>&1
+        if not errorlevel 1 set "PYTHON_EXE=python"
+    )
+)
+if not defined PYTHON_EXE (
+    echo 错误: 未找到可用的 Python，请先安装 Python 3.9 或更高版本
+    pause
+    exit /b 1
+)
 echo 使用 Python: %PYTHON_EXE%
 %PYTHON_EXE% --version
 echo.
 
-rem ========================================
+rem ----------------------------------------
 rem 检查 PyInstaller
-rem ========================================
+rem ----------------------------------------
 echo 检查 PyInstaller...
 %PYTHON_EXE% -m PyInstaller --version >nul 2>&1
 if errorlevel 1 (
@@ -53,36 +50,16 @@ if errorlevel 1 (
 %PYTHON_EXE% -m PyInstaller --version
 echo.
 
-rem ========================================
-rem 确保 exe 目录存在
-rem ========================================
+rem ----------------------------------------
+rem 确保 exe 目录存在并清理旧产物
+rem ----------------------------------------
 if not exist "..\exe" mkdir "..\exe"
-
-rem ========================================
-rem 清理旧产物目录
-rem ========================================
 echo 清理旧产物目录...
-if exist "..\exe\LsletUIFree" (
-    echo   清理 ..\exe\LsletUIFree ...
-    rmdir /s /q "..\exe\LsletUIFree"
-)
-if exist "..\exe\PyIslandLite" (
-    echo   清理 ..\exe\PyIslandLite ...
-    rmdir /s /q "..\exe\PyIslandLite"
-)
+if exist "..\exe\LsletUI" rmdir /s /q "..\exe\LsletUI"
+if exist "..\exe\build_LsletUI" rmdir /s /q "..\exe\build_LsletUI"
 
 echo.
-echo 开始多项目打包...
-echo 说明：同时打包 LsletUIFree（免费版主应用）和 PyIslandLite 两个可执行文件
-echo 这可能需要 10-20 分钟，请耐心等待...
-echo.
-
-rem ========================================
-rem [1/2] 打包 LsletUI 免费版主应用
-rem ========================================
-echo ========================================
-echo [1/2] 打包 LsletUIFree 主应用 (PySide6 灵动岛)
-echo ========================================
+echo 开始打包（约 1-3 分钟，请耐心等待）...
 echo.
 
 %PYTHON_EXE% -m PyInstaller ^
@@ -90,76 +67,24 @@ echo.
     --clean ^
     LsletUI.spec ^
     --distpath="../exe" ^
-    --workpath="../exe/build_LsletUIFree"
+    --workpath="../exe/build_LsletUI"
 
 if errorlevel 1 (
     echo.
-    echo [错误] LsletUIFree 打包失败！
+    echo [错误] LsletUI 打包失败！
     pause
     exit /b 1
 )
 
 echo.
-echo [LsletUIFree] 打包完成！
-echo.
-
-rem ========================================
-rem [2/2] 打包 PyIslandLite 后台服务
-rem ========================================
-echo ========================================
-echo [2/2] 打包 PyIslandLite 后台服务
-echo ========================================
-echo.
-
-%PYTHON_EXE% -m PyInstaller ^
-    --noconfirm ^
-    --clean ^
-    PyIslandLite.spec ^
-    --distpath="../exe" ^
-    --workpath="../exe/build_PyIslandLite"
-
-if errorlevel 1 (
-    echo.
-    echo [错误] PyIslandLite 打包失败！
-    pause
-    exit /b 1
-)
-
-echo.
-echo [PyIslandLite] 打包完成！
-echo.
-
-rem ========================================
-rem 清理构建临时文件
-rem ========================================
 echo 清理构建临时文件...
-if exist "..\exe\build_LsletUIFree" rmdir /s /q "..\exe\build_LsletUIFree"
-if exist "..\exe\build_PyIslandLite" rmdir /s /q "..\exe\build_PyIslandLite"
-
-rem ========================================
-rem 代码签名（降低杀毒误报）
-rem ========================================
-echo.
-echo 正在给 exe 签名...
-powershell -NoProfile -ExecutionPolicy Bypass -File "sign_exe.ps1"
-if errorlevel 1 (
-    echo [警告] 签名失败，exe 未签名（不影响运行，但可能被杀软误报）
-) else (
-    echo [签名完成]
-)
+if exist "..\exe\build_LsletUI" rmdir /s /q "..\exe\build_LsletUI"
 
 echo.
 echo ========================================
-echo PyInstaller 多项目打包完成！
-echo.
-echo 可执行文件位置:
-echo   1. LsletUI 免费版主应用: exe\LsletUIFree\LsletUIFree.exe
-echo   2. PyIslandLite 服务:    exe\PyIslandLite\PyIslandLite.exe
-echo.
-echo 分发说明:
-echo   - LsletUIFree: 灵动岛主应用（原生界面，含日志控制台）
-echo   - PyIslandLite: 灵动岛后台服务（纯后台运行）
-echo   - 分发时请分别打包整个 LsletUIFree 和 PyIslandLite 文件夹
+echo 打包完成！
+echo 可执行文件: exe\LsletUI\LsletUI.exe
+echo 分发时请打包整个 exe\LsletUI 文件夹
 echo ========================================
 echo.
 pause

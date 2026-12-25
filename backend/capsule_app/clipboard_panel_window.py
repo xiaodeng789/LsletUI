@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-PyIsland Lite - 剪贴板历史面板
+LsletUI - 剪贴板历史面板
 点击灵动岛的剪贴板通知后弹出：查看历史、点击条目复制回贴、
 链接一键打开、单条删除/清空。原生 Qt 实现，不依赖 Web 前端。
 """
@@ -72,7 +72,8 @@ def _svg_pixmap(name, size):
         pm = QPixmap(int(size * dpr), int(size * dpr))
         pm.fill(Qt.transparent)
         painter = QPainter(pm)
-        renderer.render(painter)
+        painter.setRenderHint(QPainter.Antialiasing)
+        renderer.render(painter, QRectF(0, 0, pm.width(), pm.height()))
         painter.end()
         pm.setDevicePixelRatio(dpr)
         return pm
@@ -255,19 +256,10 @@ class ClipboardPanelWidget(QMainWindow):
         self._liquid_glass = None
         settings_backend = None
         try:
-            from capsule_app.native_main_window import NativeMainWindow
-            for w in QApplication.topLevelWidgets():
-                if isinstance(w, NativeMainWindow):
-                    settings_backend = w.settings_backend
-                    break
+            from capsule_app.settings_backend import SettingsBackend
+            settings_backend = SettingsBackend()
         except Exception:
             pass
-        if settings_backend is None:
-            try:
-                from capsule_app.settings_backend import SettingsBackend
-                settings_backend = SettingsBackend()
-            except Exception:
-                pass
         if settings_backend is not None:
             self._liquid_glass = setup_liquid_glass(self, settings_backend)
 

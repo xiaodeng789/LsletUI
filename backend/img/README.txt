@@ -1,18 +1,20 @@
-LsletUI 图标说明
+LsletUI 图标与图片资源说明
 
-由于版权考虑，本项目不包含原项目的logo文件。
+应用图标
+- default_icon.svg      默认图标矢量源文件
+- default_icon.png      256x256 PNG（README 展示用）
+- default_icon.ico      Windows 图标（由 make_ico.py 生成，供窗口/打包使用）
 
-当前图标：
-1. default_icon.svg - 简单的蓝色圆形图标（默认）
+如需更换应用图标：先修改 default_icon.svg，再在 backend 目录运行：
+    python make_ico.py
+重新生成 default_icon.ico。
 
-如需自定义图标：
-1. 将您的图标文件重命名为以下任一格式：
-   - PyislandLogo.ico
-   - PyislandLogo.png
-   - PyislandLogo.svg
+界面与灵动岛图标（SVG）
+- 界面.svg、代码.svg、设置.svg、提醒.svg、链接.svg：主界面导航图标
+- 剪贴板.svg、复制.svg：剪贴板历史面板
+- 上一个.svg、播放.svg、暂停.svg、下一个.svg：音乐控制按钮
 
-2. 将文件放入此目录（img）
-
-3. 更新代码中的图标路径（如果需要）
-
-注意：请确保您有权使用您添加的图标文件。
+其他
+- bluetooth-BtTQvFRP.png：蓝牙页导航图标
+- music logo/：关于页「支持的音乐平台」图标
+- yingjian/：关于页「支持的硬件平台」图标

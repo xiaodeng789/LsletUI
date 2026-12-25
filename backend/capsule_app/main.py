@@ -19,7 +19,7 @@ try:
 except Exception:
     pass
 
-# 尝试导入PySide6，如果失败则使用tkinter
+# 尝试导入 PySide6
 try:
     from PySide6.QtCore import QTimer, Qt
     from PySide6.QtGui import QIcon
@@ -99,7 +99,7 @@ def _show_toast(title, message, duration=3):
             print(f"[Toast] win10toast 发送失败: {e}")
     finally:
         # 绝不能 gc.collect()：GC 回收进程级垃圾链，会把其他 COM 线程
-        # （通话/蓝牙/日历）的对象跨套间 Release → 0xC0000005 杀死进程。
+        # （蓝牙等）的对象跨套间 Release → 0xC0000005 杀死进程。
         # 本线程创建的 COM 对象均为局部变量，引用计数确定性释放。
         # 不调用 CoUninitialize()：它会销毁进程级 COM 状态，
         # 导致其他线程的 ctypes.windll 缓存失效 → _ctypes.pyd 0xC0000005
@@ -117,24 +117,19 @@ def _load_app_icon():
 
 def run():
     """运行应用 - 强制使用 PySide6 以获得 iPhone 灵动岛效果"""
+    from capsule_app.log_i18n import bootstrap_lang, translate_line
+    bootstrap_lang()
     if PYSIDE6_AVAILABLE:
-        print("使用PySide6后端")
+        print(translate_line("使用PySide6后端"))
         return run_pyside6()
 
-    # PySide6 不可用时才回退到 tkinter
-    try:
-        import tkinter
-        print("PySide6 不可用，回退到 tkinter 后端")
-        return run_tkinter()
-    except ImportError:
-        pass
-
-    print("错误：没有可用的UI后端")
+    print(translate_line("错误：没有可用的UI后端"))
     return 1
 
 
 def _acquire_singleton_lock():
     """获取单实例锁，防止多开。返回 (handle, True) 或 (None, False)"""
+    from capsule_app.log_i18n import translate_line
     if sys.platform != "win32":
         return None, True
     try:
@@ -146,18 +141,18 @@ def _acquire_singleton_lock():
         CREATE_NEW_MUTEX = 0x00000001
         handle = kernel32.CreateMutexW(None, True, mutex_name)
         if handle == 0:
-            print("[Main] 创建互斥体失败")
+            print(translate_line("[Main] 创建互斥体失败"))
             return None, False
         ERROR_ALREADY_EXISTS = 183
         last_error = kernel32.GetLastError()
         if last_error == ERROR_ALREADY_EXISTS:
-            print("[Main] 检测到已有实例运行，退出")
+            print(translate_line("[Main] 检测到已有实例运行，退出"))
             kernel32.CloseHandle(handle)
             return None, False
-        print("[Main] 单实例锁已获取")
+        print(translate_line("[Main] 单实例锁已获取"))
         return handle, True
     except Exception as e:
-        print(f"[Main] 单实例锁获取失败: {e}")
+        print(translate_line(f"[Main] 单实例锁获取失败: {e}"))
         return None, True  # 失败时不阻止启动
 
 
@@ -193,20 +188,41 @@ def run_pyside6():
     atexit.register(_release_singleton_lock, singleton_handle)
 
     # 将 stdout/stderr 同时输出到控制台和日志文件，供 Bug 反馈使用
-    log_dir = Path.home() / ".pyisland_lite" / "logs"
+    log_dir = Path.home() / ".lsletui" / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / "lsletui.log"
 
+    from capsule_app.log_i18n import translate_line
+
     class _Tee:
-        def __init__(self, *streams):
+        # console_sink 保存原文，由控制台视图按当前界面语言即时翻译、切换语言时整屏重绘；
+        # 终端与日志文件按写出时刻的语言翻译后写入。
+        def __init__(self, console_sink, *streams):
+            self._console_sink = console_sink
             self._streams = streams
+            self._local = threading.local()
+            self._emit_lock = threading.Lock()
+        def _emit(self, shown, raw):
+            with self._emit_lock:
+                for s in self._streams:
+                    try:
+                        s.write(raw if s is self._console_sink else shown)
+                        s.flush()
+                    except Exception:
+                        pass
         def write(self, data):
-            for s in self._streams:
-                try:
-                    s.write(data)
-                    s.flush()
-                except Exception:
-                    pass
+            if not data:
+                return 0
+            buf = getattr(self._local, "buf", "") + data
+            if "\n" not in buf:
+                self._local.buf = buf
+                return len(data)
+            chunks = buf.split("\n")
+            self._local.buf = chunks.pop()
+            # 整行作为一个 write 落到各流，避免多线程交错破坏行
+            self._emit("\n".join(translate_line(c) for c in chunks) + "\n",
+                       "\n".join(chunks) + "\n")
+            return len(data)
         def flush(self):
             for s in self._streams:
                 try:
@@ -246,8 +262,8 @@ def run_pyside6():
     # pythonw 模式下 sys.stdout / sys.stderr 为 None，需要过滤掉避免 _Tee 包装失败
     _stdout_streams = tuple(s for s in (sys.stdout, _log_fh, _console_sink) if s is not None)
     _stderr_streams = tuple(s for s in (sys.stderr, _log_fh, _console_sink) if s is not None)
-    sys.stdout = _Tee(*_stdout_streams)
-    sys.stderr = _Tee(*_stderr_streams)
+    sys.stdout = _Tee(_console_sink, *_stdout_streams)
+    sys.stderr = _Tee(_console_sink, *_stderr_streams)
     import atexit
     atexit.register(_log_fh.close)
     # faulthandler 在 C 层按 fd 直写，必须指向日志文件句柄才能落盘
@@ -257,10 +273,6 @@ def run_pyside6():
         pass
     print(f"[Main] 日志文件: {log_file}")
 
-    # 渲染稳定性：强制软件渲染路径（打包后 GPU 加速会出 GLES context 错误）
-    os.environ["QT_QUICK_BACKEND"] = "software"
-    os.environ["QSG_RENDER_LOOP"] = "basic"
-
     # 告诉 Qt 自身的 OpenGL 渲染也使用软件模式
     from PySide6.QtCore import QCoreApplication
     QCoreApplication.setAttribute(Qt.AA_UseSoftwareOpenGL)
@@ -269,14 +281,12 @@ def run_pyside6():
     app.setStyle("Fusion")
     app.setQuitOnLastWindowClosed(False)
 
-    # 启动依赖检测：WebView2 / VC++ 2015-2022 x64 运行库（与特效锁定独立）
+    # 启动依赖检测：VC++ 2015-2022 x64 运行库（与特效锁定独立）
     # 缺失则弹窗引导安装；仅启动时检测一次。
     try:
-        from capsule_app.hw_precheck import HwPrecheck, WEBVIEW2_URL, VCREDIST_URL
+        from capsule_app.hw_precheck import HwPrecheck, VCREDIST_URL
         deps = HwPrecheck.instance().dependencies()
         missing = []
-        if not deps.get("webview2", True):
-            missing.append(("WebView2 Runtime", WEBVIEW2_URL))
         if not deps.get("vcredist", True):
             missing.append(("VC++ 2015-2022 x64 运行库", VCREDIST_URL))
         if missing:
@@ -349,49 +359,6 @@ def run_pyside6():
     except Exception:
         pass
     os._exit(exit_code)
-
-
-def run_tkinter():
-    """使用tkinter运行应用（更轻量级）"""
-    import tkinter as tk
-    from tkinter import ttk
-    
-    # 创建主窗口
-    root = tk.Tk()
-    root.title("LsletUI")
-    root.geometry("300x600")
-    root.configure(bg='#1a1a1a')
-    
-    # 设置窗口透明度
-    root.attributes('-alpha', 0.9)
-    
-    # 创建胶囊按钮
-    capsule_frame = tk.Frame(root, bg='#4a90e2', width=60, height=120)
-    capsule_frame.pack(side=tk.LEFT, padx=10, pady=10)
-    capsule_frame.pack_propagate(False)
-    
-    # 胶囊标签
-    capsule_label = tk.Label(capsule_frame, text="胶囊", fg='white', bg='#4a90e2', font=('Arial', 10))
-    capsule_label.pack(expand=True)
-    
-    # 侧边栏内容
-    content_frame = tk.Frame(root, bg='#2d2d2d')
-    content_frame.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=5, pady=10)
-    
-    # 标题
-    title_label = tk.Label(content_frame, text="LsletUI", fg='white', bg='#2d2d2d', font=('Arial', 14, 'bold'))
-    title_label.pack(pady=10)
-    
-    # 功能按钮
-    features = ["蓝牙设备", "待办事项", "文件中转", "进程监控", "关于"]
-    for feature in features:
-        btn = tk.Button(content_frame, text=feature, fg='white', bg='#3d3d3d', 
-                       font=('Arial', 10), relief=tk.FLAT, padx=20, pady=5)
-        btn.pack(fill=tk.X, padx=10, pady=2)
-    
-    # 运行主循环
-    root.mainloop()
-    return 0
 
 
 if __name__ == "__main__":
